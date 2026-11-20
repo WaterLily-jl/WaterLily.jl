@@ -23,6 +23,9 @@ using Makie, Meshing
     @test !isempty(body_mesh.position)
     @test !isempty(body_mesh.faces)
 
+    @test body_mesh.position == mesh.position
+    @test body_mesh.faces == mesh.faces
+
     # Test plot_body_obs!
     fig = Makie.Figure()
     ax = Makie.Axis3(fig[1, 1])
