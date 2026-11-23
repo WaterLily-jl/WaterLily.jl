@@ -208,17 +208,22 @@ Using `i=0` returns the cell center s.t. `loc = I`. `T` sets the return number t
 
 Offset in cells from the cell center to the location `at`. Of the faces, edges or corners of cell `I`,
 it is the one at the lower end, where `a[I]` is stored (as in `loc`). `loc` and `interp` use the integer
-form `stagger(i,D,T)`, the face `i` or the center for `i=0`.
+form `stagger(i,D,T)`, the face `i` or the center for `i=0`. The component form `stagger(c::CartesianIndex,D,T)`
+takes the trailing index `c` of an array `a[I,c]` and returns the mean of the faces in `c`: the center for `p[I]`,
+face `i` for `u[I,i]`, and for the product of two face values `UU[I,i,j] = u[I,i]*u[I,j]`, the midpoint of faces
+`i` and `j`, taken as its location.
 
-| `at`        | eg.           | 2D            | 3D                 |
-|:------------|:--------------|:--------------|:-------------------|
-| `:center`   | `p`, `ω`      | `(0,0)`       | `(0,0,0)`          |
-| `(:face,1)` | `u[I,1]`      | `(-0.5,0)`    | `(-0.5,0,0)`       |
-| `(:edge,3)` | `curl(3,I,u)` | `(-0.5,-0.5)` | `(-0.5,-0.5,0)`    |
-| `(:edge,1)` | `curl(1,I,u)` |               | `(0,-0.5,-0.5)`    |
-| `:corner`   |               | `(-0.5,-0.5)` | `(-0.5,-0.5,-0.5)` |
+| `at`                  | eg.           | 2D              | 3D                 |
+|:----------------------|:--------------|:----------------|:-------------------|
+| `:center`             | `p`, `ω`      | `(0,0)`         | `(0,0,0)`          |
+| `(:face,1)`           | `u[I,1]`      | `(-0.5,0)`      | `(-0.5,0,0)`       |
+| `(:edge,3)`           | `curl(3,I,u)` | `(-0.5,-0.5)`   | `(-0.5,-0.5,0)`    |
+| `(:edge,1)`           | `curl(1,I,u)` |                 | `(0,-0.5,-0.5)`    |
+| `:corner`             |               | `(-0.5,-0.5)`   | `(-0.5,-0.5,-0.5)` |
+| `CartesianIndex(1,2)` | `UU[I,1,2]`   | `(-0.25,-0.25)` | `(-0.25,-0.25,0)`  |
 """
 @inline stagger(i::Integer,D,T=Float64) = ntuple(j -> ifelse(j==i, -T(0.5), zero(T)), D) # inlined to infer `D` in `loc`
+stagger(c::CartesianIndex,D,T=Float64) = ntuple(d -> T(-count(==(d),c.I))/T(2max(1,length(c))), D) # mean of the faces in `c`
 stagger(at::Symbol,D,T=Float64) = at==:center ? stagger(0,D,T) : at==:corner ? ntuple(_->-T(0.5),D) : throw(ArgumentError("unknown location $at"))
 stagger((at,i)::Tuple,D,T=Float64) = at==:face ? stagger(i,D,T) : at==:edge ? (δ(i,Val(D)).I.-1)./T(2) : throw(ArgumentError("unknown location $at"))
 Base.last(I::CartesianIndex) = last(I.I)

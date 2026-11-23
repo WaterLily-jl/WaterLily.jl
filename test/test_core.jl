@@ -12,6 +12,9 @@
     @test WaterLily.stagger((:edge,3),2) == WaterLily.stagger(:corner,2) == (-0.5,-0.5)
     @test WaterLily.stagger((:edge,1),3) == (0,-0.5,-0.5) && WaterLily.stagger(:center,2) == (0,0)
     @test_throws ArgumentError WaterLily.stagger(:node,2)
+    @test WaterLily.stagger(CartesianIndex(),2) == (0,0) && WaterLily.stagger(CartesianIndex(2),3) == WaterLily.stagger(2,3)
+    @test WaterLily.stagger(CartesianIndex(3,3),3,Float32) === (0f0,0f0,-0.5f0)
+    @test loc(0,I) .+ WaterLily.stagger(CartesianIndex(1,2),3) == (loc(1,I)+loc(2,I))/2
 
     ex,sym = :(a[I,i] = Math.add(p.b[I],func(I,q))),[]
     WaterLily.grab!(sym,ex)
