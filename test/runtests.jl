@@ -8,8 +8,8 @@ WATERLILY_NTHREADS threads (default 2, to exercise the multithreaded KernelAbstr
 CPU path); --jobs is auto-sized to ≈ Sys.CPU_THREADS / WATERLILY_NTHREADS unless given.
 
 Test suite set by the WaterLily `backend` preference (LocalPreferences.toml):
-    "KernelAbstractions" -> main test sets (every test_*.jl except test_alloc.jl)
-    "SIMD"               -> allocation tests (test_alloc.jl) only
+    "KernelAbstractions" -> main test sets (every test_*.jl except test_alloc.jl and test_enzyme.jl)
+    "SIMD"               -> allocation tests (test_alloc.jl) and Enzyme reverse mode (test_enzyme.jl) only
 
 Array backends: WATERLILY_BACKENDS=cpu|cuda|amdgpu|metal|all (comma-separated, default "cpu").
 GPU backends are opt-in and installed on demand (they are not test dependencies).
@@ -43,7 +43,7 @@ _metal &&
 const TESTDIR = @__DIR__
 is_test_file(f) = startswith(f, "test_") && endswith(f, ".jl")
 setname(f) = f[6:end-3] # "test_core.jl" -> "core"
-wanted(name) = backend == "SIMD" ? name == "alloc" : name != "alloc"
+wanted(name) = (backend == "SIMD") == (name ∈ ("alloc","enzyme"))
 testsuite = Dict{String,Expr}()
 for (root, _dirs, files) in walkdir(TESTDIR), f in filter(is_test_file, files)
     name = setname(f)
