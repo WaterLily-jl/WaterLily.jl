@@ -2,12 +2,12 @@ using KernelAbstractions: KernelAbstractions, get_backend, @index, @kernel, Back
 using LoggingExtras
 
 # custom log macro
-_psolver = Logging.LogLevel(-123) # custom log level for pressure solver, needs the negative sign
-macro log(exs...)
-    quote
-        @logmsg _psolver $(map(x -> esc(x), exs)...)
-    end
+const _psolver = Logging.LogLevel(-123) # custom log level for pressure solver, needs the negative sign
+macro log(msg) # the pieces of an interpolated message are passed to _log, which builds it only when logging
+    parts = Meta.isexpr(msg, :string) ? msg.args : [msg]
+    :(_log(($(map(esc, parts)...),)))
 end
+@noinline _log(parts::Tuple) = @logmsg _psolver string(parts...) # @logmsg wraps the message in a try/catch: kept out of the caller (Enzyme cannot type a closure live across it)
 """
     logger(fname="WaterLily")
 
