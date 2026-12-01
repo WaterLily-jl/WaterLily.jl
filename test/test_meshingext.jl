@@ -10,7 +10,6 @@ using Makie, Meshing
         for i in 1:n, j in 1:n, k in 1:n
     ]
 
-
     # Test isosurface_mesh 
     mesh = WaterLily.isosurface_mesh(sdf, 0)
 
