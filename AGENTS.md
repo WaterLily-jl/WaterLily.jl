@@ -87,7 +87,7 @@ WATERLILY_BACKENDS=cpu,cuda julia --project -e 'using Pkg; Pkg.test(test_args=["
 
 - Each `test/test_*.jl` is a set that runs in its own worker. `WATERLILY_BACKENDS` (`cpu`, `cuda`, `amdgpu`, `metal`, `all`; default `cpu`) fills the `arrays` list the tests loop over; GPU packages are installed on demand. With a GPU, pass a small `--jobs` (2 works) or the workers run out of device memory. `WATERLILY_NTHREADS` (default 2) sets the threads per worker. The header of `test/runtests.jl` documents the rest.
 - The test dependencies are in `test/Project.toml`, which loads WaterLily from this checkout. `julia --project=test` gives an environment for running test code by hand.
-- With the `"SIMD"` backend preference only `test_alloc.jl` runs (allocation checks); with `"KernelAbstractions"` every other set runs. CI runs both, on Julia 1.11 and 1.13, and Buildkite runs the GPU backends.
+- With the `"SIMD"` backend preference only `test_alloc.jl` (allocation checks) and `test_enzyme.jl` (Enzyme reverse mode) run; with `"KernelAbstractions"` every other set runs. CI runs both, on Julia 1.11 and 1.13, and Buildkite runs the GPU backends.
 - New behavior needs a test in the matching `test_*.jl`, looping over `arrays` so it also runs on GPUs. `test_alloc.jl` requires zero allocations from `mom_step!`, `measure!(sim)` and `sim_step!`, so a change to a hot path must keep it passing.
 
 ## Performance
