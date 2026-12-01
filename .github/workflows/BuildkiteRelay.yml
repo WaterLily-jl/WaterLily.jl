@@ -10,7 +10,7 @@ on:
     - cron: "37 * * * *"
   workflow_dispatch:
 permissions:
-  contents: write       # push and delete ci/pr-<N>
+  contents: write # push and delete ci/pr-<N>
   pull-requests: read
   statuses: write
 jobs:
