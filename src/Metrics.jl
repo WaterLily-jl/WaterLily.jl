@@ -176,20 +176,35 @@ end
 Total stress tensor (pressure and viscous) acting on the body surface, so that `τ⋅nds` is the force density.
 """
 @inline τ(I::CartesianIndex{D},p,u,ν) where D = (s = S(I,u); p[I]*one(s)-2ν*s)
-@inline τnds(I,p,u,ν,body,t) = (n = nds(body,loc(0,I,eltype(p)),t); iszero(n) ? n : τ(I,p,u,ν)*n)
 
 """
     total_force(sim)
 
-Compute the total force on an immersed body.
+Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
 """
-total_force(sim) = total_force(sim.flow,sim.body)
-total_force(flow,body) = total_force(flow.p,flow.u,flow.ν,flow.f,body,time(flow))
-function total_force(p,u,ν,df,body,t=0)
-    df .= zero(eltype(p))
-    @loop df[I,:] .= τnds(I,p,u,ν,body,t) over I ∈ bbox(body,inside(p))
-    sumdims(df)
+total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ)
+total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)))
+function body_momentum!(a,body,ϵ)
+    T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
+    ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
+    @loop a.f[I,:] .= body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t) over I ∈ R
+    R
 end
+boxed(f,R) = @view f[R.indices...,:]
+@inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
+@inline function face_momentum(Ii,u,u⁰,p,μ₀,ν,λ,perdir,N,Δt,g,body,ϵ,t)
+    (I,i),x = splitn(Ii),loc(Ii,eltype(p))
+    sdf(body,x,t;fastd²=ϵ^2)<ϵ || return zero(eltype(p))
+    r = sum(ntuple(j->face_flux(j,Ii,u,ν,λ,perdir,N)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,perdir,N),length(N)))
+    r-∂(i,I,p)-μ₀[Ii]*((u[Ii]-u⁰[Ii])/Δt-gᵢ(g,i,x,t))
+end
+@inline function face_flux(j,Ii,u,ν,λ,perdir,N) # the `flux` that `conv_diff!` uses at this face
+    per = j ∈ perdir; Ii = per && Ii[j]==N[j] ? CIj(j,Ii,2) : Ii
+    Ii[j]==2 ? (per ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N[j]-2)) : flux(j,Ii,u,ν,λ,ϕuL)) :
+    Ii[j]==N[j] ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
+end
+gᵢ(::Nothing,i,x,t) = zero(eltype(x))
+gᵢ(g,i,x,t) = g(i,x,t)
 
 using LinearAlgebra: cross
 """
@@ -223,33 +238,29 @@ end
 """
     total_moment(x₀,sim)
 
-Computes the total (pressure + viscous) moment on an immersed body relative to point x₀.
+Compute the total moment on an immersed body relative to point x₀.
 """
-total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body)
-total_moment(x₀,flow,body) = total_moment(x₀,flow.p,flow.u,flow.ν,flow.f,body,time(flow))
-function total_moment(x₀,p,u,ν,df,body,t=0)
-    df .= zero(eltype(p)); x₀ = eltype(p).(x₀)
-    @loop df[I,:] .= cross(loc(0,I,eltype(p))-x₀,τnds(I,p,u,ν,body,t)) over I ∈ bbox(body,inside(p))
-    sumdims(df)
-end
+total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,sim.ϵ)
+total_moment(x₀,flow,body,ϵ=1) = (R = body_momentum!(flow,body,ϵ); -sumdims(boxed(moment!(flow.f,x₀,R),R)))
 
 """
     total_force_and_moment(x₀,sim)
 
-Computes the total force and the total moment relative to point x₀ in a single pass over the body.
-The moment is accumulated in `flow.u⁰`, which is free between time steps.
+Compute the total force and the total moment relative to point x₀ in a single pass over the body.
 """
-total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body)
-total_force_and_moment(x₀,flow,body) = total_force_and_moment(x₀,flow.p,flow.u,flow.ν,flow.f,flow.u⁰,body,time(flow))
-function total_force_and_moment(x₀,p,u,ν,df,dm,body,t=0)
-    df .= zero(eltype(p)); dm .= zero(eltype(p)); x₀ = eltype(p).(x₀)
-    @loop force_moment!(df,dm,I,p,u,ν,x₀,body,t) over I ∈ bbox(body,inside(p))
-    sumdims(df), sumdims(dm)
+total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,sim.ϵ)
+function total_force_and_moment(x₀,flow,body,ϵ=1)
+    R = body_momentum!(flow,body,ϵ); F = -sumdims(boxed(flow.f,R))
+    F, -sumdims(boxed(moment!(flow.f,x₀,R),R))
 end
-@inline function force_moment!(df,dm,I,p,u,ν,x₀,body,t)
-    F = τnds(I,p,u,ν,body,t)
-    df[I,:] .= F; dm[I,:] .= cross(loc(0,I,eltype(p))-x₀,F)
+function moment!(f,x₀,R)
+    x₀ = eltype(f).(x₀)
+    @loop f[I,:] .= lever(I,f,x₀) over I ∈ R
+    f
 end
+@inline lever(I::CartesianIndex{D},f,x₀) where D = sum(ntuple(i->face_moment(i,I,f,x₀),D))
+@inline face_moment(i,I::CartesianIndex{D},f,x₀) where D =
+    cross(loc(i,I,eltype(f))-x₀,fSV(j->ifelse(j==i,f[I,i],zero(eltype(f))),D))
 
 """
     MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf<:AbstractArray{T}}

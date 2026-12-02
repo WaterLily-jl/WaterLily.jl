@@ -47,12 +47,15 @@ function conv_diff!(r,u,Φ,λ::F;ν=0.1,perdir=()) where {F}
     N,n = size_u(u)
     for j ∈ 1:n
         for i ∈ 1:n # inner cells
-            @loop (Φ[I] = ϕu(j,CI(I,i),u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,CI(I,i),u);
-                   r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
+            @loop (Φ[I] = flux(j,CI(I,i),u,ν,λ); r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
             @loop r[I-δ(j,I),i] -= Φ[I] over I ∈ inside_u(N,j)
         end
         boundaries!(r,u,ν,j,N,λ,boundary_type(j,perdir))
     end
+end
+@fastmath @inline function flux(j,Ii,u,ν,λ,c=ϕu,Ip...)
+    I,i = Base.front(Ii),last(Ii)
+    c(j,Ip...,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
 end
 
 # Boundary types of the fluxes on the domain faces normal to `j`
@@ -68,14 +71,12 @@ function boundaries!(r,u,ν,j,N,λ,bc)
 end
 # Neumann BC
 @fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Neumann)
-    I,i,IN = Base.front(Ii),last(Ii),CIj(j,Ii,N)
-    @inbounds r[Ii] += ϕuL(j,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[CIj(j,Ii,N-1)] -= ϕuR(j,IN,u,ϕ(i,CI(Base.front(IN),j),u),λ) - ν*∂(j,IN,u)
+    @inbounds r[Ii] += flux(j,Ii,u,ν,λ,ϕuL)
+    @inbounds r[CIj(j,Ii,N-1)] -= flux(j,CIj(j,Ii,N),u,ν,λ,ϕuR)
 end
 # Periodic BC
 @fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Periodic)
-    I,i = Base.front(Ii),last(Ii)
-    Φ = ϕuP(j,CIj(j,Ii,N-2),Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
+    Φ = flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2))
     @inbounds r[Ii] += Φ; @inbounds r[CIj(j,Ii,N-1)] -= Φ
 end
 
@@ -84,11 +85,13 @@ end
 
 Accounts for applied and reference-frame acceleration using `rᵢ += g(i,x,t)+dU(i,x,t)/dt`
 """
-accelerate!(r,t,::Nothing,::Union{Nothing,Tuple}) = nothing
+accelerate!(r,t,g,U) = accelerate!(r,t,acceleration(g,U))
+accelerate!(r,t,::Nothing) = nothing
 accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Ii),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
-accelerate!(r,t,g::Function,::Union{Nothing,Tuple}) = accelerate!(r,t,g)
-accelerate!(r,t,::Nothing,U::Function) = accelerate!(r,t,(i,x,t)->derivative(τ->U(i,x,τ),t))
-accelerate!(r,t,g::Function,U::Function) = accelerate!(r,t,(i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t))
+acceleration(::Nothing,::Union{Nothing,Tuple}) = nothing
+acceleration(g::Function,::Union{Nothing,Tuple}) = g
+acceleration(::Nothing,U::Function) = (i,x,t)->derivative(τ->U(i,x,τ),t)
+acceleration(g::Function,U::Function) = (i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t)
 
 """
     apply!(f, c)

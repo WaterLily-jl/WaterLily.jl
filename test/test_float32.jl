@@ -13,7 +13,7 @@
 
     ref = circle_sim(Array); tstep(ref)
     Fp_ref = WaterLily.pressure_force(ref); Fv_ref = WaterLily.viscous_force(ref)
-    M_ref = WaterLily.total_moment(x₀, ref)
+    M_ref = WaterLily.total_moment(x₀, ref); F_ref = WaterLily.total_force(ref)
     @test Fp_ref isa Vector{Float32} && Fv_ref isa Vector{Float32} && M_ref isa Vector{Float32}
     @test abs(Fp_ref[1]) > 0                     # drag
     @test abs(Fp_ref[2]) < 1e-2 * abs(Fp_ref[1]) # symmetric body: no lift
@@ -29,7 +29,7 @@
         @test Fp isa Vector{Float32} && Fv isa Vector{Float32}
         @test Fp ≈ Fp_ref rtol=1e-4
         @test Fv ≈ Fv_ref rtol=1e-4
-        @test WaterLily.total_force(sim) ≈ Fp_ref .+ Fv_ref rtol=1e-4
+        @test WaterLily.total_force(sim) ≈ F_ref rtol=1e-4
         @test WaterLily.total_moment(x₀, sim) ≈ M_ref atol=1e-5
         @test WaterLily.total_moment(x₀_FP64, sim) == WaterLily.total_moment(x₀, sim)
     end

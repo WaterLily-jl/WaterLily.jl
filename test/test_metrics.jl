@@ -85,8 +85,8 @@ import WaterLily: ×
         sim = Simulation((16,16,16),(1,0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-8)-4),mem=f)
         copyto!(sim.flow.p,rand(Float32,size(sim.flow.p))); copyto!(sim.flow.u,rand(Float32,size(sim.flow.u)))
         x₀ = SA[4f0,8,8]; F,M = WaterLily.total_force_and_moment(x₀,sim)
-        @test F ≈ WaterLily.pressure_force(sim)+WaterLily.viscous_force(sim) ≈ WaterLily.total_force(sim)
-        @test M ≈ WaterLily.pressure_moment(x₀,sim)+WaterLily.viscous_moment(x₀,sim) ≈ WaterLily.total_moment(x₀,sim)
+        @test F ≈ WaterLily.total_force(sim)
+        @test M ≈ WaterLily.total_moment(x₀,sim)
         # temporal averages
         T = Float32
         sim = make_bl_flow(; T, mem=f)
@@ -118,4 +118,30 @@ import WaterLily: ×
         @test all(meanflow2.P .== zero(T))
         @test size(meanflow2.P) == size(meanflow.P)
     end
+end
+
+@testset "total_force on Stokes' first problem" begin
+    ν = 0.25
+    err = map((4, 8)) do λ # √(νt) in cells
+        body = AutoBody((x,t)->abs(x[2]-64)-8, (x,t)->x-SA[t,0])
+        sim = Simulation((8,128), (0,0), 1; U=1, ν, body, perdir=(1,))
+        sim_step!(sim, λ^2/ν; remeasure=false)
+        exact = 2*8*ν/√(π*ν*sim_time(sim)) # both faces, minus the drag
+        abs(WaterLily.total_force(sim)[1]/exact - 1)
+    end
+    @test err[2] < err[1]
+    @test err[2] < 0.02
+end
+
+@testset "total_moment on the exact Taylor-Couette field" begin
+    R₁, R₂, Ω, ν = 8, 16, 1/8, 1.6 # inner cylinder spinning inside a fixed ring, Re=5
+    c = SA[R₂+5, R₂+5]
+    inner = AutoBody((x,t)->√sum(abs2,x)-R₁, RigidMap(c, 0.0; ω=Ω))
+    ring = AutoBody((x,t)->R₂-√sum(abs2,x-c))
+    sim = Simulation((2R₂+8,2R₂+8), (0,0), R₁; U=1, ν, body=inner+ring, T=Float64)
+    uθ(r) = r<R₁ ? Ω*r : r>R₂ ? 0.0 : Ω*R₁^2*(R₂^2/r-r)/(R₂^2-R₁^2)
+    apply!((i,x)->(ξ = x-c; r = √sum(abs2,ξ); (i==1 ? -ξ[2] : ξ[1])*uθ(r)/r), sim.flow.u)
+    copyto!(sim.flow.u⁰, sim.flow.u) # steady
+    exact = 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) # minus the moment on the inner cylinder
+    @test WaterLily.total_moment(c, sim.flow, inner, sim.ϵ)[1] ≈ exact rtol=0.02
 end
