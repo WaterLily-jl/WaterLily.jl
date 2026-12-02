@@ -59,8 +59,8 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - `mom_step!(a,b;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
 - Domain BCs are applied only inside `mom_project!`. Code that runs between `BDIM!` and the projection (a `udf`, an override) must not read the ghosts of `u`.
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
-- The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side.
-- `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` is free between steps (`total_force_and_moment` uses it).
+- The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
+- `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
 
 ## Pressure solver

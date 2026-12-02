@@ -1,5 +1,9 @@
 # WaterLily.jl release notes
 
+## v1.13
+
+- **Momentum-balance forces**: `total_force` and `total_moment` sum the momentum the body gives each face within `sim.ϵ` of it (the `conv_diff!` flux and pressure, less `μ₀(∂u/∂t-g)`) instead of integrating the stress across the BDIM band, which read the wall shear about a third low. `total_force` no longer equals `pressure_force+viscous_force`, and the internal array-level methods are replaced by `(flow,body,ϵ=1)` methods.
+
 ## v1.12
 
 - **Breaking:** `δv(L,I)` replaces `δv(D,I)` and `diagonal`, so a domain face zeroed by `BC!` no longer counts as solid where a body crosses it; the projection source is `project_source(I,u,V,L)` ([#395](https://github.com/WaterLily-jl/WaterLily.jl/pull/395)). BiotSavartBCs needs [#41](https://github.com/WaterLily-jl/BiotSavartBCs.jl/pull/41).
