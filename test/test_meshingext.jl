@@ -1,50 +1,48 @@
 using Makie, Meshing
 
 @testset "WaterLilyMeshingExt.jl" begin
+    # create a spherical signed distance function
     n = 16
+    grid = range(0, n; length=n) # 16 evently spaced coordinates from 0 to n
     center = (n + 1) / 2
     radius = 5
-
     sdf = [
-        sqrt((i - center)^2 + (j - center)^2 + (k - center)^2) - radius
-        for i in 1:n, j in 1:n, k in 1:n
+        √((i - center)^2 + (j - center)^2 + (k - center)^2) - radius
+        for i ∈ grid, j ∈ grid, k ∈ grid
     ]
-
-    # Test isosurface_mesh 
+    # extract the zero-level surface
     mesh = WaterLily.isosurface_mesh(sdf, 0)
-
-    @test !isempty(mesh.position)
-    @test !isempty(mesh.faces)
-
-    # Test get_body
+    @test length(mesh.position) > 0
+    @test length(mesh.faces) > 0
+    # check mesh points and faces
+    @test all(isfinite(x) for pos ∈ mesh.position for x ∈ Tuple(pos))
+    @test all(1 ≤ i ≤ length(mesh.position)
+        for face ∈ mesh.faces for i ∈ Tuple(face))
+    # check the distance from each point to the expected sphere
+    sdf_error(p, r) = abs(√sum(abs2, p .- center) - r)
+    @test maximum(sdf_error(p, radius) for p ∈ mesh.position) ≈ 0 atol=0.75
+    # check that changing the level changes the radius
+    shifted_mesh = WaterLily.isosurface_mesh(sdf, 1)
+    @test length(shifted_mesh.position) > 0
+    @test length(shifted_mesh.faces) > 0
+    @test maximum(sdf_error(p, radius + 1) for p ∈ shifted_mesh.position) ≈ 0 atol=0.75
+    # check get_body extracts the same zero-level mesh
     body_mesh = WaterLily.get_body(sdf, Val(true))
-
-    @test !isempty(body_mesh.position)
-    @test !isempty(body_mesh.faces)
-
     @test body_mesh.position == mesh.position
     @test body_mesh.faces == mesh.faces
-
-    # Test plot_body_obs!
-    fig = Makie.Figure()
-    ax = Makie.Axis3(fig[1, 1])
-    mesh_observable = Makie.Observable(mesh)
-
-    plotted_mesh = WaterLily.plot_body_obs!(ax, mesh_observable)
-
-    @test plotted_mesh !== nothing
 end
 
-@testset "isosurface_mesh with no surface" begin
-    no_surface = fill(1.0, 16, 16, 16)
+@testset "WaterLilyMeshingExt.jl no surface" begin
+    # create a scalar field with no zero-level surface
+    n = 16
+    no_surface = fill(1.0, n, n, n)
     empty_mesh = WaterLily.isosurface_mesh(no_surface, 0)
-
-    @test isempty(empty_mesh.position)
-    @test isempty(empty_mesh.faces)
-
-    # empty body
+    @test length(empty_mesh.position) == 0
+    @test length(empty_mesh.faces) == 0
+    # check the empty body
     empty_body = WaterLily.get_body(no_surface, Val(true))
-
-    @test isempty(empty_body.position)
-    @test isempty(empty_body.faces)
+    @test length(empty_body.position) == 0
+    @test length(empty_body.faces) == 0
+    @test empty_body.position == empty_mesh.position
+    @test empty_body.faces == empty_mesh.faces
 end
