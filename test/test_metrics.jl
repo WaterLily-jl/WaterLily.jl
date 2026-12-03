@@ -78,10 +78,10 @@ import WaterLily: ×
             x₀ = SA[4f0,8,z₀]; F,M = WaterLily.total_force_and_moment(x₀,sim)
             @test F ≈ WaterLily.total_force(sim)
             @test M ≈ WaterLily.total_moment(x₀,sim)
-            F,M
+            F,M,WaterLily.pressure_force(sim)
         end
-        (F,M),(Fh,Mh) = mirrored(8,16),mirrored(0,8)
-        @test 2Fh[1:2] ≈ F[1:2] && 2Mh[3] ≈ M[3] # the in-plane components
+        (F,M,P),(Fh,Mh,Ph) = mirrored(8,16),mirrored(0,8)
+        @test 2Fh[1:2] ≈ F[1:2] && 2Mh[3] ≈ M[3] && 2Ph[1:2] ≈ P[1:2] # the in-plane components
         # temporal averages
         T = Float32
         sim = make_bl_flow(; T, mem=f)
