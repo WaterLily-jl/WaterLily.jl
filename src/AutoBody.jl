@@ -44,7 +44,7 @@ using LinearAlgebra: tr
 Return `H,K` the mean and Gaussian curvature from `A=hessian(sdf)`.
 `K=tr(minor(A))` in 3D and `K=0` in 2D.
 """
-curvature(body,x,t) = curvature(hessian(y->sdf(body,y,t),x))
+curvature(body,x,t) = (A = hessian(y->sdf(body,y,t),x); curvature(any(isnan,A) ? zero(A) : A)) # NaN at sharp corners
 function curvature(A::AbstractMatrix)
     H,K = tr(A)/2,zero(eltype(A))
     if size(A)==(3,3)
