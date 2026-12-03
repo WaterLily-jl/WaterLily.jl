@@ -149,12 +149,7 @@ function pressure_force(p,df,body,t=0,ϵ=1)
     sumdims(df)
 end
 @inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ)-μ₀ᵢ(body,I,i,t,ϵ),D)
-@inline function μ₀ᵢ(body,I,i,t,ϵ::T) where T # shifted by the mean curvature, so a linear pressure sees the sharp body
-    x = loc(i,I,T); d = sdf(body,x,t;fastd²=(1+ϵ)^2)
-    abs(d)<1+ϵ || return μ₀(d,ϵ)
-    H,_ = curvature(body,x,t)
-    μ₀(d+T(2(1/6-1/π^2))*ϵ^2*H,ϵ)
-end
+@inline μ₀ᵢ(body,I,i,t,ϵ::T) where T = μ₀(sdf(body,loc(i,I,T),t;fastd²=(1+ϵ)^2),ϵ)
 
 """
     S(I::CartesianIndex,u)
@@ -166,10 +161,13 @@ Rate-of-strain tensor.
 """
     viscous_force(sim)
 
-Compute the viscous force on an immersed body, `total_force` less `pressure_force`.
+Deprecated: Computes `total_force - pressure_force`. Call them separately instead.
 """
 viscous_force(sim) = viscous_force(sim.flow,sim.body,sim.ϵ)
-viscous_force(flow,body,ϵ=1) = total_force(flow,body,ϵ)-pressure_force(flow,body,ϵ)
+function viscous_force(flow,body,ϵ=1)
+    Base.depwarn("`viscous_force = total_force - pressure_force`. Call them seperately instead.",:viscous_force)
+    total_force(flow,body,ϵ)-pressure_force(flow,body,ϵ)
+end
 
 """
     τ(I,p,u,ν)
@@ -225,10 +223,13 @@ end
 """
     viscous_moment(x₀,sim)
 
-Computes the viscous moment on an immersed body relative to point x₀, `total_moment` less `pressure_moment`.
+Deprecated: `viscous_moment = total_moment - pressure_moment`. Call them seperately instead.
 """
 viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,sim.ϵ)
-viscous_moment(x₀,flow,body,ϵ=1) = total_moment(x₀,flow,body,ϵ)-pressure_moment(x₀,flow,body,ϵ)
+function viscous_moment(x₀,flow,body,ϵ=1)
+    Base.depwarn("`viscous_moment = total_moment - pressure_moment`. Call them seperately instead.",:viscous_moment)
+    total_moment(x₀,flow,body,ϵ)-pressure_moment(x₀,flow,body,ϵ)
+end
 
 """
     total_moment(x₀,sim)
@@ -250,10 +251,16 @@ function total_force_and_moment(x₀,flow,body,ϵ=1)
 end
 function moment!(f,x₀,R)
     x₀ = eltype(f).(x₀)
-    @loop f[I,:] .= lever(I,f,x₀) over I ∈ R
+    @loop lever!(f,I,x₀) over I ∈ R
     f
 end
-@inline lever(I::CartesianIndex{D},f,x₀) where D = sum(ntuple(i->face_moment(i,I,f,x₀),D))
+@inline function lever!(f,I::CartesianIndex{D},x₀) where D
+    all(i->iszero(f[I,i]),1:D) && return
+    m = sum(ntuple(i->face_moment(i,I,f,x₀),D))
+    for i ∈ 1:D
+        f[I,i] = m isa Number ? m : m[i]
+    end
+end
 @inline face_moment(i,I::CartesianIndex{D},f,x₀) where D =
     cross(loc(i,I,eltype(f))-x₀,fSV(j->ifelse(j==i,f[I,i],zero(eltype(f))),D))
 

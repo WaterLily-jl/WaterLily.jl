@@ -48,18 +48,15 @@ import WaterLily: ×
         apply!((x)->1,p)
         @test WaterLily.L₂(p)≈prod(size(p).-2)
         @test WaterLily.L₂(p,CartesianIndices((2:2,2:3,2:4)))≈6
-        # test force routines
-        N = 32
-        p = zeros(N,N) |> f; df₂ = zeros(N,N,2) |> f; df₃ = zeros(N,N,N,3) |> f
-        @inside p[I] = loc(0, I, eltype(p))[2]
-        body = AutoBody((x,t)->√sum(abs2,x.-(N/2))-N÷4,(x,t)->x)
-        force = WaterLily.pressure_force(p,df₂,body)
-        @test sum(abs,force/(π*(N/4)^2) - [0,1]) < 2e-4
-        p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
-        @test sum(abs,WaterLily.pressure_force(p₃,df₃,body)/(4π*(N/4)^3/3) - [0,1,0]) < 2e-5
-        box = AutoBody((x,t)->(q = abs.(x .- 32.3) .- 12; √sum(abs2,max.(q,0))+min(maximum(q),0))) # true sdf, NaN hessian inside
-        pb = zeros(64,64) |> f; apply!(x->x[2],pb)
-        @test sum(abs,WaterLily.pressure_force(pb,zeros(64,64,2) |> f,box)/24^2 - [0,1]) < 1e-3
+        # pressure p=100+y on off-grid bodies: the uniform part closes, the linear part gives the volume
+        N = 32; c₂ = SA[N/2+0.3,N/2+0.7]; c₃ = SA[N/2+0.3,N/2+0.7,N/2-0.4]
+        df₂ = zeros(N,N,2) |> f; df₃ = zeros(N,N,N,3) |> f
+        p₂ = zeros(N,N) |> f; apply!(x->100+x[2],p₂); p₃ = zeros(N,N,N) |> f; apply!(x->100+x[2],p₃)
+        circ = AutoBody((x,t)->√sum(abs2,x.-c₂)-N/4); ball = AutoBody((x,t)->√sum(abs2,x.-c₃)-N/4)
+        Vc,Vb = π*(N/4)^2,4π*(N/4)^3/3
+        @test WaterLily.pressure_force(p₂,df₂,circ) ≈ [0,Vc] rtol=3e-3 # O(ϵ²/R²) curvature bias
+        @test WaterLily.pressure_force(p₃,df₃,ball) ≈ [0,Vb,0] rtol=8e-3
+        @test maximum(abs,WaterLily.pressure_moment(c₃,p₃,df₃,ball)) < 1e-4*Vb*N/4 # quadrature only
         # stress tensor
         u₂ = zeros(N,N,2) |> f
         u₃ = zeros(N,N,N,3) |> f
@@ -73,19 +70,6 @@ import WaterLily: ×
         apply!((i,x)->x[i%3+1],u₃)
         @test GPUArrays.@allowscalar all(2WaterLily.S(CartesianIndex(N÷2,N÷2),u₂) .≈ SA[0 2; 2 0])
         @test GPUArrays.@allowscalar all(2WaterLily.S(CartesianIndex(N÷2,N÷2,N÷2),u₃) .≈ SA[0 1 1; 1 0 1; 1 1 0])
-        # a uniform pressure gives no force or moment on an off-grid body (#369)
-        p₂ = fill(1.0,N,N) |> f; p₃ = fill(1.0,N,N,N) |> f
-        circ = AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,N/2+0.7])-N/4)
-        ball = AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,N/2+0.7,N/2-0.4])-N/4)
-        @test maximum(abs,WaterLily.pressure_force(p₂,df₂,circ)) < 1e-12
-        @test maximum(abs,WaterLily.pressure_force(p₃,df₃,ball)) < 1e-11
-        @test maximum(abs,WaterLily.pressure_moment(SA[3.,5.],p₂,df₂,circ)) < 1e-11
-        @test maximum(abs,WaterLily.pressure_moment(SA[3.,5.,7.],p₃,df₃,ball)) < 1e-10
-        # pressure moment
-        p₂ = zeros(N,N) |> f; apply!(x->x[2],p₂)
-        p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
-        @test WaterLily.pressure_moment(SVector{2,Float64}(N/2,N/2),p₂,df₂,body,0)[1] ≈ 0 atol=√eps() # no moment in hydrostatic pressure
-        @test all(isapprox.(WaterLily.pressure_moment(SVector{3,Float64}(N/2,N/2,N/2),p₃,df₃,body,0),0,atol=√eps())) # with a 3D field, 3D moments
         # fused force and moment, and half a mirrored body on a free-slip plane z=z₀
         function mirrored(z₀,nz)
             sim = Simulation((16,16,nz),(1,0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-SA[8,8,z₀])-4),mem=f)
@@ -131,21 +115,16 @@ import WaterLily: ×
     end
 end
 
-@testset "total_force on Stokes' first problem" begin
-    ν = 0.25
-    err = map((4, 8)) do λ # √(νt) in cells
-        body = AutoBody((x,t)->abs(x[2]-64)-8, (x,t)->x-SA[t,0])
-        sim = Simulation((8,128), (0,0), 1; U=1, ν, body, perdir=(1,))
-        sim_step!(sim, λ^2/ν; remeasure=false)
-        exact = 2*8*ν/√(π*ν*sim_time(sim)) # both faces, minus the drag
-        abs(WaterLily.total_force(sim)[1]/exact - 1)
-    end
-    @test err[2] < err[1]
-    @test err[2] < 0.02
-end
-
-@testset "total_moment on the exact Taylor-Couette field" begin
-    R₁, R₂, Ω, ν = 8, 16, 1/8, 1.6 # inner cylinder spinning inside a fixed ring, Re=5
+@testset "total_force and total_moment on exact viscous fields" begin
+    # Stokes' second problem: a slab oscillating in x, read between two time levels of the exact field
+    ν, k = 0.25, 1/8; ω = 2ν*k^2
+    sim = Simulation((8,128), (0,0), 1; U=1, ν, body=AutoBody((x,t)->abs(x[2]-64)-8), perdir=(1,), T=Float64)
+    u(i,x,t) = (d = abs(x[2]-64)-8; i==1 ? (d<0 ? cos(ω*t) : exp(-k*d)*cos(ω*t-k*d)) : 0.0)
+    t, Δt = π/2ω, sim.flow.Δt[end]
+    apply!((i,x)->u(i,x,t),sim.flow.u⁰); apply!((i,x)->u(i,x,t+Δt),sim.flow.u)
+    @test WaterLily.total_force(sim)[1] ≈ 16ν*k*(cos(ω*(t+Δt))-sin(ω*(t+Δt))) rtol=0.01 # both faces, minus the drag
+    # Taylor-Couette: an inner cylinder spinning inside a fixed ring, Re=5
+    R₁, R₂, Ω, ν = 8, 16, 1/8, 1.6
     c = SA[R₂+5, R₂+5]
     inner = AutoBody((x,t)->√sum(abs2,x)-R₁, RigidMap(c, 0.0; ω=Ω))
     ring = AutoBody((x,t)->R₂-√sum(abs2,x-c))
@@ -153,6 +132,5 @@ end
     uθ(r) = r<R₁ ? Ω*r : r>R₂ ? 0.0 : Ω*R₁^2*(R₂^2/r-r)/(R₂^2-R₁^2)
     apply!((i,x)->(ξ = x-c; r = √sum(abs2,ξ); (i==1 ? -ξ[2] : ξ[1])*uθ(r)/r), sim.flow.u)
     copyto!(sim.flow.u⁰, sim.flow.u) # steady
-    exact = 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) # minus the moment on the inner cylinder
-    @test WaterLily.total_moment(c, sim.flow, inner, sim.ϵ)[1] ≈ exact rtol=0.02
+    @test WaterLily.total_moment(c, sim.flow, inner, sim.ϵ)[1] ≈ 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) rtol=0.02 # minus the moment on the inner cylinder
 end

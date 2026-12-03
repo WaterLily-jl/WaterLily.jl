@@ -39,14 +39,12 @@ end
 using LinearAlgebra: tr
 """
     curvature(A::AbstractMatrix)
-    curvature(body,x,t)
 
 Return `H,K` the mean and Gaussian curvature from `A=hessian(sdf)`.
 `K=tr(minor(A))` in 3D and `K=0` in 2D.
 """
-curvature(body,x,t) = (A = hessian(y->sdf(body,y,t),x); curvature(any(isnan,A) ? zero(A) : A)) # NaN at sharp corners
 function curvature(A::AbstractMatrix)
-    H,K = tr(A)/2,zero(eltype(A))
+    H,K = 0.5*tr(A),0
     if size(A)==(3,3)
         K = A[1,1]*A[2,2]+A[1,1]*A[3,3]+A[2,2]*A[3,3]-A[1,2]^2-A[1,3]^2-A[2,3]^2
     end
