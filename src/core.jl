@@ -295,38 +295,26 @@ end
 using ForwardDiff
 using ForwardDiff: Dual, partials, Tag
 
-# Inner-derivative tag for measure's gradient/jacobian/derivative. `≺` is
-# overloaded so it always ranks newer than any `ForwardDiff.Tag`, folding the
-# precedence comparison at compile time and sidestepping `tagcount` (order-
-# sensitive on GPU codegen, the original cause of nested-FD crashes in kernels).
-struct _InnerTag end
-@inline ForwardDiff.:≺(::Type{<:Tag}, ::Type{_InnerTag}) = true
-@inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{<:Tag}) = false
-@inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{_InnerTag}) = false
+# Derivative tags ranked at compile time, newer than any `ForwardDiff.Tag` and than `_Tag{M<N}`:
+# `tagcount` is order-sensitive on GPU codegen and crashed nested derivatives in kernels.
+struct _Tag{N} end
+const _InnerTag = _Tag{2}
+@inline ForwardDiff.:≺(::Type{<:Tag}, ::Type{<:_Tag}) = true
+@inline ForwardDiff.:≺(::Type{<:_Tag}, ::Type{<:Tag}) = false
+@inline ForwardDiff.:≺(::Type{_Tag{M}}, ::Type{_Tag{N}}) where {M,N} = M < N
 
-# Tag-aware partial extractor. The fallback returns zero when `y` is not an
-# `_InnerTag` dual — `f` did not depend on the seeded input so the inner
-# derivative is exactly zero. Without it, an outer-tag `Dual` (from closure
-# capture) would silently leak its outer partial.
-@inline _ip(y::Dual{_InnerTag}, i::Int) = partials(y, i)
-@inline _ip(y, ::Int) = zero(y)
+# zero unless `y` is a `Dual{T}`, so an outer-tag partial can't leak in
+@inline _ip(y::Dual{T}, i::Int, ::Type{T}) where T = partials(y, i)
+@inline _ip(y, ::Int, ::Type) = zero(y)
+@inline _seed(::Type{T}, x::SVector{N,S}) where {T,N,S} = SVector(ntuple(i -> Dual{T}(x[i], ntuple(j -> ifelse(j==i, one(S), zero(S)), Val(N))), Val(N)))
 
-# GPU-safe gradient/jacobian/derivative: seed `Dual{_InnerTag}` and extract
-# `partials` directly, bypassing `extract_jacobian`/`valtype`. SVector inputs
-# take the GPU-safe path; other inputs (plain `AbstractVector`, e.g. unit tests)
-# dispatch to ForwardDiff (CPU-only)
-@inline function gradient(f::F, x::SVector{N,T}) where {F,N,T}
-    seeds = ntuple(i -> Dual{_InnerTag}(x[i], ntuple(j -> ifelse(j==i, one(T), zero(T)), Val(N))), Val(N))
-    y = f(SVector(seeds))
-    SVector(ntuple(j -> _ip(y, j), Val(N)))
+# GPU-safe for `SVector`s; other inputs fall back to ForwardDiff on the CPU
+@inline gradient(f::F, x::SVector{N}, ::Type{T}=_InnerTag) where {F,N,T} = (y = f(_seed(T,x)); SVector(ntuple(j -> _ip(y, j, T), Val(N))))
+@inline jacobian(f::F, x::SVector{N}, ::Type{T}=_InnerTag) where {F,N,T} = _stack_jac(f(_seed(T,x)), Val(N), T)
+@inline function _stack_jac(ydual::SVector{M}, ::Val{N}, ::Type{T}) where {M,N,T}
+    SMatrix{M,N}(ntuple(k -> _ip(ydual[((k-1) % M) + 1], ((k-1) ÷ M) + 1, T), Val(M*N)))
 end
-@inline function jacobian(f::F, x::SVector{N,T}) where {F,N,T}
-    seeds = ntuple(i -> Dual{_InnerTag}(x[i], ntuple(j -> ifelse(j==i, one(T), zero(T)), Val(N))), Val(N))
-    _stack_jac(f(SVector(seeds)), Val(N))
-end
-@inline function _stack_jac(ydual::SVector{M}, ::Val{N}) where {M,N}
-    SMatrix{M,N}(ntuple(k -> _ip(ydual[((k-1) % M) + 1], ((k-1) ÷ M) + 1), Val(M*N)))
-end
-@inline derivative(f::F, t::T) where {F,T} = map(yi -> _ip(yi, 1), f(Dual{_InnerTag}(t, one(T))))
+@inline derivative(f::F, t::S) where {F,S} = map(yi -> _ip(yi, 1, _InnerTag), f(Dual{_InnerTag}(t, one(S))))
+@inline hessian(f::F, x::SVector) where F = jacobian(y -> gradient(f, y), x, _Tag{1})
 @inline gradient(f, x) = ForwardDiff.gradient(f, x)
 @inline jacobian(f, x) = ForwardDiff.jacobian(f, x)

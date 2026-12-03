@@ -37,6 +37,9 @@ end
     # A = ForwardDiff.Hessian(y->body1.sdf(y,0.0),[0.,0.])
     @test all(WaterLily.curvature([1. 0.; 0. 1.]).≈(1.,0.))
     @test all(WaterLily.curvature([2. 1. 0.; 1. 2. 1.; 0. 1. 2.]).≈(3.,10.))
+    sphere(x) = √sum(abs2,x)-4 # mean and Gaussian curvature 1/4, 1/16 on its surface
+    @test all(WaterLily.curvature(WaterLily.hessian(sphere,SA[0.,4.,0.])).≈(1/4,1/16))
+    @test WaterLily.hessian(x->x[1]^2*x[2],SA[2.,3.]) ≈ [6. 4.; 4. 0.]
 
     # check sdf on arrays and that it recovers set arithmetic identity
     for f ∈ arrays
