@@ -57,6 +57,9 @@ import WaterLily: ×
         @test sum(abs,force/(π*(N/4)^2) - [0,1]) < 2e-4
         p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
         @test sum(abs,WaterLily.pressure_force(p₃,df₃,body)/(4π*(N/4)^3/3) - [0,1,0]) < 2e-5
+        box = AutoBody((x,t)->(q = abs.(x .- 32.3) .- 12; √sum(abs2,max.(q,0))+min(maximum(q),0))) # true sdf, NaN hessian inside
+        pb = zeros(64,64) |> f; apply!(x->x[2],pb)
+        @test sum(abs,WaterLily.pressure_force(pb,zeros(64,64,2) |> f,box)/24^2 - [0,1]) < 1e-3
         # stress tensor
         u₂ = zeros(N,N,2) |> f
         u₃ = zeros(N,N,N,3) |> f
@@ -83,12 +86,18 @@ import WaterLily: ×
         p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
         @test WaterLily.pressure_moment(SVector{2,Float64}(N/2,N/2),p₂,df₂,body,0)[1] ≈ 0 atol=√eps() # no moment in hydrostatic pressure
         @test all(isapprox.(WaterLily.pressure_moment(SVector{3,Float64}(N/2,N/2,N/2),p₃,df₃,body,0),0,atol=√eps())) # with a 3D field, 3D moments
-        # fused force and moment
-        sim = Simulation((16,16,16),(1,0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-8)-4),mem=f)
-        copyto!(sim.flow.p,rand(Float32,size(sim.flow.p))); copyto!(sim.flow.u,rand(Float32,size(sim.flow.u)))
-        x₀ = SA[4f0,8,8]; F,M = WaterLily.total_force_and_moment(x₀,sim)
-        @test F ≈ WaterLily.total_force(sim)
-        @test M ≈ WaterLily.total_moment(x₀,sim)
+        # fused force and moment, and half a mirrored body on a free-slip plane z=z₀
+        function mirrored(z₀,nz)
+            sim = Simulation((16,16,nz),(1,0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-SA[8,8,z₀])-4),mem=f)
+            v(i,x) = (ξ = x.-SA[0,0,z₀]; i==3 ? sin(ξ[1]/3)*sin(ξ[3]/2) : cos(ξ[i]/3+ξ[2]/5)*cos(ξ[3]/2)) # u_z odd
+            apply!(v,sim.flow.u); apply!((i,x)->0.9v(i,x),sim.flow.u⁰); apply!(x->cos(x[1]/4)*cos((x[3]-z₀)/3),sim.flow.p)
+            x₀ = SA[4f0,8,z₀]; F,M = WaterLily.total_force_and_moment(x₀,sim)
+            @test F ≈ WaterLily.total_force(sim)
+            @test M ≈ WaterLily.total_moment(x₀,sim)
+            F,M
+        end
+        (F,M),(Fh,Mh) = mirrored(8,16),mirrored(0,8)
+        @test 2Fh[1:2] ≈ F[1:2] && 2Mh[3] ≈ M[3] # the in-plane components
         # temporal averages
         T = Float32
         sim = make_bl_flow(; T, mem=f)
