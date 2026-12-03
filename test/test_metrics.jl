@@ -57,6 +57,9 @@ import WaterLily: ×
         @test WaterLily.pressure_force(p₂,df₂,circ) ≈ [0,Vc] rtol=3e-3 # O(ϵ²/R²) curvature bias
         @test WaterLily.pressure_force(p₃,df₃,ball) ≈ [0,Vb,0] rtol=8e-3
         @test maximum(abs,WaterLily.pressure_moment(c₃,p₃,df₃,ball)) < 1e-4*Vb*N/4 # quadrature only
+        p₁ = fill(1.0,N,N) |> f # uniform p on a disk on the y=0 wall, and one a cell above it (#369)
+        @test WaterLily.pressure_force(p₁,df₂,AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,0])-6)) ≈ [0,12] atol=1e-10
+        @test WaterLily.pressure_force(p₁,df₂,AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,7])-6)) ≈ [0,0] atol=1e-10
         # stress tensor
         u₂ = zeros(N,N,2) |> f
         u₃ = zeros(N,N,N,3) |> f

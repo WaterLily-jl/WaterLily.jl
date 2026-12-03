@@ -69,15 +69,15 @@ function boundaries!(r,u,ν,j,N,λ,bc)
     Nj = N[j]
     @loop boundary!(r,Ii,u,ν,j,Nj,λ,bc) over Ii ∈ face(R,j)
 end
-# Neumann BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Neumann)
-    @inbounds r[Ii] += flux(j,Ii,u,ν,λ,ϕuL)
-    @inbounds r[CIj(j,Ii,N-1)] -= flux(j,CIj(j,Ii,N),u,ν,λ,ϕuR)
+@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,bc)
+    @inbounds r[Ii] += face_flux(j,Ii,u,ν,λ,N,bc)
+    @inbounds r[CIj(j,Ii,N-1)] -= face_flux(j,CIj(j,Ii,N),u,ν,λ,N,bc)
 end
-# Periodic BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Periodic)
-    Φ = flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2))
-    @inbounds r[Ii] += Φ; @inbounds r[CIj(j,Ii,N-1)] -= Φ
+# The flux through face `j` of `Ii` that `conv_diff!` uses, with the domain forms on faces 2 and N
+@inline face_flux(j,Ii,u,ν,λ,N,::Neumann) = Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuL) : Ii[j]==N ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
+@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic) # the seam carries one flux
+    Ii = Ii[j]==N ? CIj(j,Ii,2) : Ii
+    Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2)) : flux(j,Ii,u,ν,λ)
 end
 
 """
