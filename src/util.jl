@@ -48,9 +48,10 @@ For example, the standard Smagorinsky–Lilly model for the sub-grid scale stres
     νₜ = (CₛΔ)²|S̅ᵢⱼ|=(CₛΔ)²√(2S̅ᵢⱼS̅ᵢⱼ)
 
 It can be implemented as
-    `smagorinsky(I::CartesianIndex{m} where m; S, Cs, Δ) = @views (Cs*Δ)^2*sqrt(dot(S[I,:,:],S[I,:,:]))`
-and passed into `sim_step!` as a keyword argument together with the varibles than the function needs (`S`, `Cs`, and `Δ`):
-    `sim_step!(sim, ...; udf=sgs, νₜ=smagorinsky, S, Cs, Δ)`
+    `smagorinsky(I::CartesianIndex{m}; S, Cs, Δ) where m = (Cs*Δ)^2*sqrt(2sum(S[I,i,j]^2 for i ∈ 1:m, j ∈ 1:m))`
+and passed into `sim_step!` as a keyword argument together with the variables that the function needs (`S`, `Cs`, and `Δ`):
+    `sim_step!(sim, ...; udf=sgs!, νₜ=smagorinsky, S, Cs, Δ)`
+`νₜ` runs inside a kernel, so it must be GPU-compatible: index `S` directly, since views and `dot` do not compile there.
 
 Every momentum cell gets the SGS flux of its lower and upper faces, the domain boundaries included. `νₜ` is evaluated once per cell
 into `flow.σ`; the flux on the upper face of the last cell takes its periodic image, or `νₜ` of the last cell in a non-periodic direction.
