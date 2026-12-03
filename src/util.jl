@@ -51,6 +51,9 @@ It can be implemented as
     `smagorinsky(I::CartesianIndex{m} where m; S, Cs, Δ) = @views (Cs*Δ)^2*sqrt(dot(S[I,:,:],S[I,:,:]))`
 and passed into `sim_step!` as a keyword argument together with the varibles than the function needs (`S`, `Cs`, and `Δ`):
     `sim_step!(sim, ...; udf=sgs, νₜ=smagorinsky, S, Cs, Δ)`
+
+The SGS fluxes on the domain boundaries are included, as `conv_diff!` does for the viscous fluxes: across the seam of a periodic
+direction, and on the lower and upper faces of a non-periodic one, where the upper flux takes `νₜ` of the last cell.
 """
 function sgs!(flow, u, t; νₜ, S, Cs, Δ)
     N,n = size_u(u)
@@ -68,21 +71,21 @@ end
 # SGS fluxes on the domain faces normal to `j`, which `inside_u(N,j)` leaves out (as `boundaries!` does for `conv_diff!`).
 # Periodic: the seam face 2 is also the upper face of the last cell of the period.
 function sgs_boundaries!(flow,u,i,j,N,::Periodic;νₜ,S,Cs,Δ)
-    R = CartesianIndices(ntuple(k -> k==j ? (2:2) : (2:N[k]), length(N))); Nj = N[j]
+    Nj = N[j]
     @loop (
         flow.σ[I] = -νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
         flow.f[I,i] += flow.σ[I];
         flow.f[CIj(j,I,Nj-1),i] -= flow.σ[I];
-    ) over I ∈ R
+    ) over I ∈ face(N,2,j,2)
 end
 # Neumann: the lower flux enters the first cell, the upper flux leaves the last cell.
 # `S` is not defined in the ghost cell, so the upper flux takes `νₜ` of the last cell.
 function sgs_boundaries!(flow,u,i,j,N,::Neumann;νₜ,S,Cs,Δ)
-    R = CartesianIndices(ntuple(k -> k==j ? (2:2) : (2:N[k]), length(N))); Nj = N[j]
+    Nj = N[j]
     @loop (
         flow.f[I,i] -= νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
         flow.f[CIj(j,I,Nj-1),i] += νₜ(CIj(j,I,Nj-1);S,Cs,Δ)*∂(j,CI(CIj(j,I,Nj),i),u);
-    ) over I ∈ R
+    ) over I ∈ face(N,2,j,2)
 end
 
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
