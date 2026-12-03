@@ -1,4 +1,4 @@
-using WaterLily: inside, inside_u, sgs!, conv_diff!, cds
+using WaterLily: inside, inside_u, sgs!, conv_diff!, perBC!, cds
 
 # Regression test for the udf advecting-velocity fix (branch udf-advecting-velocity):
 # `mom_step!` now passes the velocity field the convective flux is evaluated on to the udf:
@@ -27,14 +27,14 @@ end
 
 # `sgs!` must add the SGS flux on every face of the momentum cells, the domain boundaries included. With a constant
 # eddy viscosity it is the viscous term, so it must equal the viscous part of `conv_diff!` (ν=1 minus ν=0) on every
-# velocity unknown. The ghosts are random too, so no boundary flux is zero: both read the same values.
+# velocity unknown. The non-periodic ghosts are random too, so no boundary flux is zero: both read the same values.
 @testset "sgs! boundary fluxes" begin
     one_νₜ(I; S, Cs, Δ) = one(eltype(S))
     S_νₜ(I; S, Cs, Δ) = abs(S[I,1,1])
     for f ∈ arrays, (dims,U) ∈ (((12,10),(1,0)), ((8,6,10),(1,0,0))), perdir ∈ ((), (2,), Tuple(1:length(dims)))
         n = length(dims)
         sim = Simulation(dims,U,8; ν=0., T=Float64, mem=f, perdir); a = sim.flow
-        a.u .= rand(size(a.u)...) |> f
+        a.u .= rand(size(a.u)...) |> f; perBC!(a.u,perdir)
         visc = similar(a.f); r₀ = similar(a.f)
         conv_diff!(visc,a.u,a.σ,cds;ν=1.,perdir); conv_diff!(r₀,a.u,a.σ,cds;ν=0.,perdir)
         a.f .= 0; S = zeros(size(a.p)...,n,n) |> f
@@ -44,8 +44,9 @@ end
             R = CartesianIndices(ntuple(k -> (k==i && !(k in perdir)) ? (3:N[k]-1) : (2:N[k]-1), n))
             @test maximum(abs, @view err[R,i]) < 1e-12
         end
-        # `νₜ` is never read in a ghost cell, where `S` is not set
-        a.f .= 0; S .= NaN; sgs!(a,a.u,0.; νₜ=S_νₜ, S, Cs=0.2, Δ=1.)
-        @test all(isfinite, Array(a.f)[inside(a.p),:])
+        # varying `νₜ`: never read in a ghost cell, where `S` is not set, and the fluxes telescope in a periodic box
+        a.f .= 0; S .= NaN; sgs!(a,a.u,0.; νₜ=S_νₜ, S, Cs=0.2, Δ=1.); F = Array(a.f)[inside(a.p),:]
+        @test all(isfinite, F)
+        length(perdir)==n && @test maximum(abs, sum(F,dims=1:n)) < 1e-10
     end
 end
