@@ -8,7 +8,7 @@
         return Simulation((N, N), (one(T), zero(T)), L; ν=L / T(200), body, T, mem, exitBC=true)
     end
     tstep(sim) = sim_step!(sim, oftype(sim.flow.Δt[end], 1); remeasure=false)
-    x₀ = SVector{2,Float32}(N / 2, N / 2) # circle centre
+    x₀ = SVector{2,Float32}(0, 0)         # a lever arm of N/2 to the drag
     x₀_FP64 = SVector{2,Float64}(x₀)      # converted to the field type before it reaches the kernel
 
     ref = circle_sim(Array); tstep(ref)
@@ -28,7 +28,7 @@
         @test Fp isa Vector{Float32} && F isa Vector{Float32}
         @test Fp ≈ Fp_ref rtol=1e-4
         @test F ≈ F_ref rtol=1e-4
-        @test WaterLily.total_moment(x₀, sim) ≈ M_ref atol=1e-5
+        @test WaterLily.total_moment(x₀, sim) ≈ M_ref rtol=1e-4
         @test WaterLily.total_moment(x₀_FP64, sim) == WaterLily.total_moment(x₀, sim)
     end
 end
