@@ -61,7 +61,28 @@ function sgs!(flow, u, t; νₜ, S, Cs, Δ)
             flow.f[I,i] += flow.σ[I];
         ) over I ∈ inside_u(N,j)
         WaterLily.@loop flow.f[I-δ(j,I),i] -= flow.σ[I] over I ∈ WaterLily.inside_u(N,j)
+        sgs_boundaries!(flow,u,i,j,N,boundary_type(j,flow.perdir);νₜ,S,Cs,Δ)
     end
+end
+
+# SGS fluxes on the domain faces normal to `j`, which `inside_u(N,j)` leaves out (as `boundaries!` does for `conv_diff!`).
+# Periodic: the seam face 2 is also the upper face of the last cell of the period.
+function sgs_boundaries!(flow,u,i,j,N,::Periodic;νₜ,S,Cs,Δ)
+    R = CartesianIndices(ntuple(k -> k==j ? (2:2) : (2:N[k]), length(N))); Nj = N[j]
+    @loop (
+        flow.σ[I] = -νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
+        flow.f[I,i] += flow.σ[I];
+        flow.f[CIj(j,I,Nj-1),i] -= flow.σ[I];
+    ) over I ∈ R
+end
+# Neumann: the lower flux enters the first cell, the upper flux leaves the last cell.
+# `S` is not defined in the ghost cell, so the upper flux takes `νₜ` of the last cell.
+function sgs_boundaries!(flow,u,i,j,N,::Neumann;νₜ,S,Cs,Δ)
+    R = CartesianIndices(ntuple(k -> k==j ? (2:2) : (2:N[k]), length(N))); Nj = N[j]
+    @loop (
+        flow.f[I,i] -= νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
+        flow.f[CIj(j,I,Nj-1),i] += νₜ(CIj(j,I,Nj-1);S,Cs,Δ)*∂(j,CI(CIj(j,I,Nj),i),u);
+    ) over I ∈ R
 end
 
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
