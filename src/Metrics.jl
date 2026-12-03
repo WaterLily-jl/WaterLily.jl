@@ -141,12 +141,19 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 
 Compute the pressure force on an immersed body.
 """
-pressure_force(sim) = pressure_force(sim.flow,sim.body)
-pressure_force(flow,body) = pressure_force(flow.p,flow.f,body,time(flow))
-function pressure_force(p,df,body,t=0)
+pressure_force(sim) = pressure_force(sim.flow,sim.body,sim.ϵ)
+pressure_force(flow::AbstractFlow,body,ϵ=1) = pressure_force(flow.p,flow.f,body,time(flow),ϵ)
+function pressure_force(p,df,body,t=0,ϵ=1)
     df .= zero(eltype(p))
-    @loop df[I,:] .= p[I]*nds(body,loc(0,I,eltype(p)),t) over I ∈ bbox(body,inside(p))
+    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,eltype(p)(ϵ)) over I ∈ bbox(body,inside(p))
     sumdims(df)
+end
+@inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ)-μ₀ᵢ(body,I,i,t,ϵ),D)
+@inline function μ₀ᵢ(body,I,i,t,ϵ::T) where T # shifted by the mean curvature, so a linear pressure sees the sharp body
+    x = loc(i,I,T); d = sdf(body,x,t;fastd²=(1+ϵ)^2)
+    abs(d)<1+ϵ || return μ₀(d,ϵ)
+    H,_ = curvature(body,x,t)
+    μ₀(d+T(2(1/6-1/π^2))*ϵ^2*H,ϵ)
 end
 
 """
@@ -155,20 +162,14 @@ end
 Rate-of-strain tensor.
 """
 @inline S(I::CartesianIndex{D},u) where D = SMatrix{D,D}((∂(i,j,I,u)+∂(j,i,I,u))/2 for i ∈ 1:D, j ∈ 1:D)
-@inline Snds(I,u,body,t) = (n = nds(body,loc(0,I,eltype(u)),t); iszero(n) ? n : S(I,u)*n)
 
 """
     viscous_force(sim)
 
-Compute the viscous force on an immersed body.
+Compute the viscous force on an immersed body, `total_force` less `pressure_force`.
 """
-viscous_force(sim) = viscous_force(sim.flow,sim.body)
-viscous_force(flow,body) = viscous_force(flow.u,flow.ν,flow.f,body,time(flow))
-function viscous_force(u,ν,df,body,t=0)
-    df .= zero(eltype(u))
-    @loop df[I,:] .= -2ν*Snds(I,u,body,t) over I ∈ bbox(body,inside_u(u))
-    sumdims(df)
-end
+viscous_force(sim) = viscous_force(sim.flow,sim.body,sim.ϵ)
+viscous_force(flow,body,ϵ=1) = total_force(flow,body,ϵ)-pressure_force(flow,body,ϵ)
 
 """
     τ(I,p,u,ν)
@@ -213,27 +214,21 @@ using LinearAlgebra: cross
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
 """
-pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body)
-pressure_moment(x₀,flow,body) = pressure_moment(x₀,flow.p,flow.f,body,time(flow))
-function pressure_moment(x₀,p,df,body,t=0)
+pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,sim.ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,time(flow),ϵ)
+function pressure_moment(x₀,p,df,body,t=0,ϵ=1)
     df .= zero(eltype(p)); x₀ = eltype(p).(x₀)
-    @loop df[I,:] .= p[I]*cross(loc(0,I,eltype(p))-x₀,nds(body,loc(0,I,eltype(p)),t)) over I ∈ bbox(body,inside(p))
+    @loop df[I,:] .= p[I]*cross(loc(0,I,eltype(p))-x₀,∇μ₀(body,I,t,eltype(p)(ϵ))) over I ∈ bbox(body,inside(p))
     sumdims(df)
 end
 
 """
     viscous_moment(x₀,sim)
 
-Computes the viscous moment on an immersed body relative to point x₀.
-`x₀` is converted to the element type of the velocity field.
+Computes the viscous moment on an immersed body relative to point x₀, `total_moment` less `pressure_moment`.
 """
-viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body)
-viscous_moment(x₀,flow,body) = viscous_moment(x₀,flow.u,flow.ν,flow.f,body,time(flow))
-function viscous_moment(x₀,u,ν,df,body,t=0)
-    df .= zero(eltype(u)); x₀ = eltype(u).(x₀)
-    @loop df[I,:] .= -2ν*cross(loc(0,I,eltype(u))-x₀,Snds(I,u,body,t)) over I ∈ bbox(body,inside_u(u))
-    sumdims(df)
-end
+viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,sim.ϵ)
+viscous_moment(x₀,flow,body,ϵ=1) = total_moment(x₀,flow,body,ϵ)-pressure_moment(x₀,flow,body,ϵ)
 
 """
     total_moment(x₀,sim)

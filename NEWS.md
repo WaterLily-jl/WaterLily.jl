@@ -2,7 +2,9 @@
 
 ## v1.13
 
-- **Momentum-balance forces**: `total_force` and `total_moment` sum the momentum the body gives each face within `sim.ϵ` of it (the `conv_diff!` flux and pressure, less `μ₀(∂u/∂t-g)`) instead of integrating the stress across the BDIM band, which read the wall shear about a third low. `total_force` no longer equals `pressure_force+viscous_force`, and the internal array-level methods are replaced by `(flow,body,ϵ=1)` methods.
+- **Momentum-balance forces**: `total_force` and `total_moment` now sum the momentum the body gives the control volume within `sim.ϵ` of the body. This greatly improves the viscous force accounting and ensures consistent solving and measurement of the flow.
+- **Closed pressure integrals**: `pressure_force` and `pressure_moment` now sum the pressure term `μ₀∇p` over the faces, so a uniform pressure gives exactly zero (#369). `μ₀` is curvature corrected which removes the O(ϵ²/R²) bias of the band integral.
+- **Viscous integrals**: `viscous_force` and `viscous_moment` are now defined as the difference of `total` and `pressure`.
 
 ## v1.12
 

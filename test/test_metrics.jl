@@ -54,7 +54,9 @@ import WaterLily: ×
         @inside p[I] = loc(0, I, eltype(p))[2]
         body = AutoBody((x,t)->√sum(abs2,x.-(N/2))-N÷4,(x,t)->x)
         force = WaterLily.pressure_force(p,df₂,body)
-        @test sum(abs,force/(π*(N/4)^2) - [0,1]) < 2e-3
+        @test sum(abs,force/(π*(N/4)^2) - [0,1]) < 2e-4
+        p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
+        @test sum(abs,WaterLily.pressure_force(p₃,df₃,body)/(4π*(N/4)^3/3) - [0,1,0]) < 2e-5
         # stress tensor
         u₂ = zeros(N,N,2) |> f
         u₃ = zeros(N,N,N,3) |> f
@@ -68,19 +70,19 @@ import WaterLily: ×
         apply!((i,x)->x[i%3+1],u₃)
         @test GPUArrays.@allowscalar all(2WaterLily.S(CartesianIndex(N÷2,N÷2),u₂) .≈ SA[0 2; 2 0])
         @test GPUArrays.@allowscalar all(2WaterLily.S(CartesianIndex(N÷2,N÷2,N÷2),u₃) .≈ SA[0 1 1; 1 0 1; 1 1 0])
-        # viscous force
-        u₂ .= 0; u₃ .= 0
-        @test all(WaterLily.viscous_force(u₂,1.0,df₂,body) .≈ 0)
-        @test all(WaterLily.viscous_force(u₃,1.0,df₃,body) .≈ 0)
-        # viscous moment
-        u₂ .= 0; u₃ .= 0
-        @test all(WaterLily.viscous_moment(SVector{2,Float64}(N/2,N/2),u₂,1.0,df₂,body) .≈ 0)
-        @test all(WaterLily.viscous_moment(SVector{3,Float64}(N/2,N/2,N/2),u₃,1.0,df₃,body) .≈ 0)
+        # a uniform pressure gives no force or moment on an off-grid body (#369)
+        p₂ = fill(1.0,N,N) |> f; p₃ = fill(1.0,N,N,N) |> f
+        circ = AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,N/2+0.7])-N/4)
+        ball = AutoBody((x,t)->√sum(abs2,x.-SA[N/2+0.3,N/2+0.7,N/2-0.4])-N/4)
+        @test maximum(abs,WaterLily.pressure_force(p₂,df₂,circ)) < 1e-12
+        @test maximum(abs,WaterLily.pressure_force(p₃,df₃,ball)) < 1e-11
+        @test maximum(abs,WaterLily.pressure_moment(SA[3.,5.],p₂,df₂,circ)) < 1e-11
+        @test maximum(abs,WaterLily.pressure_moment(SA[3.,5.,7.],p₃,df₃,ball)) < 1e-10
         # pressure moment
         p₂ = zeros(N,N) |> f; apply!(x->x[2],p₂)
         p₃ = zeros(N,N,N) |> f; apply!(x->x[2],p₃)
-        @test WaterLily.pressure_moment(SVector{2,Float64}(N/2,N/2),p₂,df₂,body,0)[1] ≈ 0 # no moment in hydrostatic pressure
-        @test all(WaterLily.pressure_moment(SVector{3,Float64}(N/2,N/2,N/2),p₃,df₃,body,0) .≈ SA[0 0 0]) # with a 3D field, 3D moments
+        @test WaterLily.pressure_moment(SVector{2,Float64}(N/2,N/2),p₂,df₂,body,0)[1] ≈ 0 atol=√eps() # no moment in hydrostatic pressure
+        @test all(isapprox.(WaterLily.pressure_moment(SVector{3,Float64}(N/2,N/2,N/2),p₃,df₃,body,0),0,atol=√eps())) # with a 3D field, 3D moments
         # fused force and moment
         sim = Simulation((16,16,16),(1,0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-8)-4),mem=f)
         copyto!(sim.flow.p,rand(Float32,size(sim.flow.p))); copyto!(sim.flow.u,rand(Float32,size(sim.flow.u)))
