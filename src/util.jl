@@ -53,21 +53,26 @@ and passed into `sim_step!` as a keyword argument together with the variables th
     `sim_step!(sim, ...; udf=sgs!, νₜ=smagorinsky, S, Cs, Δ)`
 `νₜ` runs inside a kernel, so it must be GPU-compatible: index `S` directly, since views and `dot` do not compile there.
 
-Every momentum cell gets the SGS flux of its lower and upper faces, the domain boundaries included. `νₜ` is evaluated once per cell
-into `flow.σ`; the flux on the upper face of the last cell takes its periodic image, or `νₜ` of the last cell in a non-periodic direction.
+Every momentum cell gets the SGS flux `νₜ∂ⱼuᵢ` of its lower and upper faces, the domain boundaries included. `νₜ` is evaluated once per
+cell into `flow.σ` and interpolated to where each flux sits, which makes the term second-order accurate: the cell centre for `i=j`, and
+the edge shared by four cells for `i≠j`. The ghost cells of `νₜ` take the periodic image, or the nearest cell in a non-periodic direction.
 """
 function sgs!(flow, u, t; νₜ, S, Cs, Δ)
     N,n = size_u(u); σ = flow.σ
     @loop S[I,:,:] .= WaterLily.S(I,u) over I ∈ inside(σ)
     @inside σ[I] = νₜ(I;S,Cs,Δ)
-    for j ∈ 1:n # νₜ in the upper ghost cells: periodic image, or the last cell
-        k = j in flow.perdir ? 2 : N[j]-1
-        @loop σ[I] = σ[CIj(j,I,k)] over I ∈ face(N,N[j],j)
+    for j ∈ 1:n # νₜ in the ghost cells: periodic image, or the nearest cell
+        l,r = j in flow.perdir ? (N[j]-1,2) : (2,N[j]-1)
+        @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,1,j)
+        @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,N[j],j)
     end
     for i ∈ 1:n, j ∈ 1:n # upper minus lower flux of each momentum cell
-        @loop flow.f[I,i] += σ[I+δ(j,I)]*∂(j,CI(I+δ(j,I),i),u)-σ[I]*∂(j,CI(I,i),u) over I ∈ inside(σ)
+        @loop flow.f[I,i] += νₜ∂(i,j,I+δ(j,I),σ,u)-νₜ∂(i,j,I,σ,u) over I ∈ inside(σ)
     end
 end
+# SGS flux of `u[I,i]` through its lower face `j`, with `νₜ` interpolated to it: the centre of cell `I-δᵢ` (i=j) or the edge of four cells
+@fastmath @inline νₜ∂(i,j,I,σ,u) = @inbounds (i==j ? σ[I-δ(j,I)] :
+    (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*∂(j,CI(I,i),u)
 
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
 

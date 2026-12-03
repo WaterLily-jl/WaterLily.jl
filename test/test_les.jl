@@ -1,4 +1,5 @@
-using WaterLily: inside, inside_u, sgs!, conv_diff!, perBC!, cds
+using WaterLily: inside, inside_u, sgs!, conv_diff!, perBC!, cds, loc
+using ForwardDiff, StaticArrays
 
 # Regression test for the udf advecting-velocity fix (branch udf-advecting-velocity):
 # `mom_step!` now passes the velocity field the convective flux is evaluated on to the udf:
@@ -48,5 +49,21 @@ end
         a.f .= 0; S .= NaN; sgs!(a,a.u,0.; νₜ=S_νₜ, S, Cs=0.2, Δ=1.); F = Array(a.f)[inside(a.p),:]
         @test all(isfinite, F)
         length(perdir)==n && @test maximum(abs, sum(F,dims=1:n)) < 1e-10
+    end
+end
+
+# second order: prescribed smooth `νₜ` and velocity in a periodic box, against the exact Σⱼ∂ⱼ(νₜ∂ⱼuᵢ)
+@testset "sgs! order of accuracy" begin
+    ν(x,k) = 1+sin(k*x[1]+0.3)*cos(k*x[2]+0.7)/2
+    uₑ(i,x,k) = i==1 ? sin(k*x[1])*cos(k*x[2]) : -cos(k*x[1])*sin(k*x[2]+0.4)
+    exact(i,x,k) = sum(j -> ForwardDiff.derivative(s -> (y = x+s*SA[j==1,j==2]; ν(y,k)*ForwardDiff.gradient(z -> uₑ(i,z,k), y)[j]), 0.), 1:2)
+    loc_νₜ(I; S, Cs, Δ) = ν(loc(0,I,eltype(S)),Cs) # `Cs` carries the wavenumber
+    for f ∈ arrays
+        err = map((32,64)) do N
+            k = 2π/N; sim = Simulation((N,N),(0,0),N; ν=0., T=Float64, mem=f, perdir=(1,2), uλ=(i,x)->uₑ(i,x,k)); a = sim.flow
+            a.f .= 0; sgs!(a,a.u,0.; νₜ=loc_νₜ, S=zeros(N+2,N+2,2,2) |> f, Cs=k, Δ=1.); F = Array(a.f)
+            maximum(abs(F[I,i]-exact(i,loc(i,I,Float64),k)) for I ∈ inside(a.p), i ∈ 1:2)/k^2
+        end
+        @test err[2] < 0.01 && 3.5 < err[1]/err[2] < 4.5
     end
 end
