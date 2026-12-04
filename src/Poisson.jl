@@ -53,7 +53,7 @@ update!(p::Poisson) = set_diag!(p.D,p.iD,p.L)
     return s
 end
 # Solid fraction 1+diag/2d, except a domain face zeroed by `BC!` takes the opposite face's value
-@fastmath @inline δv(L,I::CartesianIndex{d}) where d = 1-sum(ntuple(d) do i
+@fastmath @inline δv(L,I::CartesianIndex{d}) where d = 1-sum(_tuple_inl(Val(d)) do i
     a,b = @inbounds L[I,i],L[I+δ(i,I),i]
     I.I[i] ∈ (2,size(L,i)-1) && iszero(a*b) ? max(a,b) : (a+b)/2
 end)/d
