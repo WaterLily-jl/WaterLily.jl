@@ -179,7 +179,7 @@ Integrate the `Flow` one time step using the [Boundary Data Immersion Method](ht
 and the `AbstractPoisson` pressure solver to project the velocity onto an incompressible flow.
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
 """
-@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf::F=nothing,poisson_kwargs=(;),kwargs...) where F # `F` specializes on the `udf`
+@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf::F=nothing,poisson_kwargs=(;),kwargs...) where F
     copyto!(a.u⁰,a.u); fill!(a.u,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
     # predictor u → u'
     @log "p"
