@@ -56,8 +56,8 @@ in grid cells, and `kwargs` are passed to the model, for example its constant `C
 `νₜ` can also be your own function `νₜ(I::CartesianIndex,u;Δ,kwargs...)`, giving the eddy viscosity at the center of cell `I`.
 It runs inside a kernel, so it must be GPU-compatible; [`∇u`](@ref) gives the velocity gradient tensor.
 """
-function sgs!(flow, u, t; νₜ=smagorinsky, Δ=1, kwargs...)
-    N,n = size_u(u); σ = flow.σ; T = eltype(u)
+function sgs!(flow, u::AbstractArray{T}, t; νₜ=smagorinsky, Δ=1, kwargs...) where T
+    N,n = size_u(u); σ = flow.σ
     kw = map(x -> x isa Number ? T(x) : x, (;Δ,kwargs...))
     @inside σ[I] = νₜ(I,u;kw...)
     for j ∈ 1:n # νₜ in the ghost cells: periodic image, or the nearest cell
