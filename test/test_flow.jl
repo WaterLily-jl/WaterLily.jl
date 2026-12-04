@@ -176,7 +176,7 @@ end
         coriolis(i,x,t) = i==1 ? 2ω*velocity(2,x,t) : -2ω*velocity(1,x,t)
         centrifugal(i,x,t) = ω^2*(x-x₀)[i]
         g(i,x,t) = coriolis(i,x,t)+centrifugal(i,x,t)
-        udf(a::AbstractFlow,t) = WaterLily.@loop a.f[Ii] += g(last(Ii),loc(Ii,eltype(a.f)),t) over Ii in CartesianIndices(a.f)
+        udf(a::AbstractFlow,t) = WaterLily.@loop a.f[Ii] += g(last(Tuple(Ii)),loc(Ii,eltype(a.f)),t) over Ii in CartesianIndices(a.f)
         simg = Simulation((N,N),velocity,N; g, U=1, T, mem) # use g
         simg,Simulation((N,N),velocity,N; U=1, T, mem),udf
     end
