@@ -75,7 +75,6 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - An `AbstractBody` must implement `d,n,V = measure(body,x,t;fastd²)`: signed distance, normal and velocity. `AutoBody(sdf,map)` gets `n` and `V` by differentiating `sdf` and `map`, so motion belongs in the `map`. Use `SA[...]` inside them, never `Array`s.
 - `measure!(flow,body)` resets `μ₀`, `μ₁`, `V` over `bbox(body,inside(p))`, computes the distance (`measure_sdf!`), fills them over `bbox` again, then applies `BC!`. The force and moment integrals in `src/Metrics.jl` also loop over `bbox`.
 - `bbox(body,R) = R` by default. A body type that overloads it must return a range that also covers every cell the *previous* `measure!` filled, because cells outside it are never reset; otherwise a moving body leaves stale `μ₀`/`V` behind.
-- The exported name `Bodies` is not defined; set operations on bodies build a `SetBody`.
 
 ## Testing
 
