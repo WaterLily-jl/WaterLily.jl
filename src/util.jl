@@ -51,7 +51,7 @@ It can be implemented as
     `smagorinsky(I::CartesianIndex{m}; S, Cs, Δ) where m = (Cs*Δ)^2*sqrt(2sum(S[I,i,j]^2 for i ∈ 1:m, j ∈ 1:m))`
 and passed into `sim_step!` as a keyword argument together with the variables that the function needs (`S`, `Cs`, and `Δ`):
     `sim_step!(sim, ...; udf=sgs!, νₜ=smagorinsky, S, Cs, Δ)`
-`νₜ` runs inside a kernel, so it must be GPU-compatible: index `S` directly, since views and `dot` do not compile there.
+`νₜ` runs inside a kernel, so it must be GPU-compatible: `WaterLily.dot` of views of `S` also works, `LinearAlgebra.dot` does not compile there.
 
 Every momentum cell gets the SGS flux `νₜ∂ⱼuᵢ` of its lower and upper faces, the domain boundaries included. `νₜ` is evaluated once per
 cell into `flow.σ` and interpolated to where each flux sits, which makes the term second-order accurate: the cell centre for `i=j`, and
