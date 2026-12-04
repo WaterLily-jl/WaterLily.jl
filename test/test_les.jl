@@ -1,4 +1,4 @@
-using WaterLily: inside, inside_u, sgs!, conv_diff!, perBC!, cds, loc
+using WaterLily: inside, inside_u, sgs!, conv_diff!, perBC!, cds, loc, div, δ
 using ForwardDiff, StaticArrays
 
 # Regression test for the udf advecting-velocity fix (branch udf-advecting-velocity):
@@ -27,8 +27,9 @@ using ForwardDiff, StaticArrays
 end
 
 # `sgs!` must add the SGS flux on every face of the momentum cells, the domain boundaries included. With a constant
-# eddy viscosity it is the viscous term, so it must equal the viscous part of `conv_diff!` (ν=1 minus ν=0) on every
-# velocity unknown. The non-periodic ghosts are random too, so no boundary flux is zero: both read the same values.
+# eddy viscosity ∂ⱼ(2νₜS̅ᵢⱼ) is the viscous term plus νₜ∂ᵢ(∇⋅u), so it must equal the viscous part of `conv_diff!`
+# (ν=1 minus ν=0) plus the difference of `div` on every velocity unknown. The field is random and not divergence-free,
+# the non-periodic ghosts included, so no boundary flux is zero: both sides read the same values.
 @testset "sgs! boundary fluxes" begin
     one_νₜ(I; S, Cs, Δ) = one(eltype(S))
     S_νₜ(I; S, Cs, Δ) = abs(S[I,1,1])
@@ -40,7 +41,8 @@ end
         conv_diff!(visc,a.u,a.σ,cds;ν=1.,perdir); conv_diff!(r₀,a.u,a.σ,cds;ν=0.,perdir)
         a.f .= 0; S = zeros(size(a.p)...,n,n) |> f
         sgs!(a,a.u,0.; νₜ=one_νₜ, S, Cs=0.2, Δ=1.)
-        N = size(a.p); err = Array(a.f .- (visc .- r₀))
+        N = size(a.p); u = Array(a.u); d = zeros(N); for I ∈ CartesianIndices(map(m->1:m-1,N)); d[I] = div(I,u); end
+        err = Array(a.f .- (visc .- r₀)); for i ∈ 1:n, I ∈ inside(d); err[I,i] -= d[I]-d[I-δ(i,I)]; end
         for i ∈ 1:n # the unknowns of component i: not the Dirichlet face (index 2) of a non-periodic normal direction
             R = CartesianIndices(ntuple(k -> (k==i && !(k in perdir)) ? (3:N[k]-1) : (2:N[k]-1), n))
             @test maximum(abs, @view err[R,i]) < 1e-12
@@ -52,11 +54,12 @@ end
     end
 end
 
-# second order: prescribed smooth `νₜ` and velocity in a periodic box, against the exact Σⱼ∂ⱼ(νₜ∂ⱼuᵢ)
+# second order: prescribed smooth `νₜ` and velocity in a periodic box, against the exact Σⱼ∂ⱼ(νₜ(∂ⱼuᵢ+∂ᵢuⱼ))
 @testset "sgs! order of accuracy" begin
     ν(x,k) = 1+sin(k*x[1]+0.3)*cos(k*x[2]+0.7)/2
     uₑ(i,x,k) = i==1 ? sin(k*x[1])*cos(k*x[2]) : -cos(k*x[1])*sin(k*x[2]+0.4)
-    exact(i,x,k) = sum(j -> ForwardDiff.derivative(s -> (y = x+s*SA[j==1,j==2]; ν(y,k)*ForwardDiff.gradient(z -> uₑ(i,z,k), y)[j]), 0.), 1:2)
+    ∇u(i,x,k) = ForwardDiff.gradient(z -> uₑ(i,z,k), x)
+    exact(i,x,k) = sum(j -> ForwardDiff.derivative(s -> (y = x+s*SA[j==1,j==2]; ν(y,k)*(∇u(i,y,k)[j]+∇u(j,y,k)[i])), 0.), 1:2)
     loc_νₜ(I; S, Cs, Δ) = ν(loc(0,I,eltype(S)),Cs) # `Cs` carries the wavenumber
     for f ∈ arrays
         err = map((32,64)) do N

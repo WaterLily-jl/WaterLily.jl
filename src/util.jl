@@ -51,11 +51,7 @@ It can be implemented as
     `smagorinsky(I::CartesianIndex{m}; S, Cs, Δ) where m = (Cs*Δ)^2*sqrt(2sum(S[I,i,j]^2 for i ∈ 1:m, j ∈ 1:m))`
 and passed into `sim_step!` as a keyword argument together with the variables that the function needs (`S`, `Cs`, and `Δ`):
     `sim_step!(sim, ...; udf=sgs!, νₜ=smagorinsky, S, Cs, Δ)`
-`νₜ` runs inside a kernel, so it must be GPU-compatible: `WaterLily.dot` of views of `S` also works, `LinearAlgebra.dot` does not compile there.
-
-Every momentum cell gets the SGS flux `νₜ∂ⱼuᵢ` of its lower and upper faces, the domain boundaries included. `νₜ` is evaluated once per
-cell into `flow.σ` and interpolated to where each flux sits, which makes the term second-order accurate: the cell centre for `i=j`, and
-the edge shared by four cells for `i≠j`. The ghost cells of `νₜ` take the periodic image, or the nearest cell in a non-periodic direction.
+`νₜ` runs inside a kernel, so it must be GPU-compatible.
 """
 function sgs!(flow, u, t; νₜ, S, Cs, Δ)
     N,n = size_u(u); σ = flow.σ
@@ -67,12 +63,12 @@ function sgs!(flow, u, t; νₜ, S, Cs, Δ)
         @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,N[j],j)
     end
     for i ∈ 1:n, j ∈ 1:n # upper minus lower flux of each momentum cell
-        @loop flow.f[I,i] += νₜ∂(i,j,I+δ(j,I),σ,u)-νₜ∂(i,j,I,σ,u) over I ∈ inside(σ)
+        @loop flow.f[I,i] += νₜ2S(i,j,I+δ(j,I),σ,u)-νₜ2S(i,j,I,σ,u) over I ∈ inside(σ)
     end
 end
-# SGS flux of `u[I,i]` through its lower face `j`, with `νₜ` interpolated to it: the centre of cell `I-δᵢ` (i=j) or the edge of four cells
-@fastmath @inline νₜ∂(i,j,I,σ,u) = @inbounds (i==j ? σ[I-δ(j,I)] :
-    (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*∂(j,CI(I,i),u)
+# SGS flux `2νₜS̅ᵢⱼ` of `u[I,i]` through its lower face `j`, with `νₜ` interpolated to it: the centre of cell `I-δᵢ` (i=j) or the edge of four cells
+@fastmath @inline νₜ2S(i,j,I,σ,u) = @inbounds (i==j ? σ[I-δ(j,I)] :
+    (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*(∂(j,CI(I,i),u)+∂(i,CI(I,j),u))
 
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
 
