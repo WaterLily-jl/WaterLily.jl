@@ -2,12 +2,12 @@ using KernelAbstractions: KernelAbstractions, get_backend, @index, @kernel, Back
 using LoggingExtras
 
 # custom log macro
-_psolver = Logging.LogLevel(-123) # custom log level for pressure solver, needs the negative sign
-macro log(exs...)
-    quote
-        @logmsg _psolver $(map(x -> esc(x), exs)...)
-    end
+const _psolver = Logging.LogLevel(-123) # custom log level for pressure solver, needs the negative sign
+macro log(msg) # the pieces of an interpolated message are passed to _log, which builds it only when logging
+    parts = Meta.isexpr(msg, :string) ? msg.args : [msg]
+    :(_log(($(map(esc, parts)...),)))
 end
+@noinline _log(parts::Tuple) = @logmsg _psolver string(parts...) # @logmsg wraps the message in a try/catch: kept out of the caller (Enzyme cannot type a closure live across it)
 """
     logger(fname="WaterLily")
 
@@ -250,6 +250,7 @@ so a convective outflow set by `exitBC!` is kept and every other face is always 
 BC!(a,U,saveexit=false,perdir=(),t=0) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t)
 function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
     N,n = size_u(a)
+    # the `uBC` loops take their ranges from `a`, not from `N`, until EnzymeAD/Enzyme.jl#4052 is fixed
     for i ∈ 1:n, j ∈ 1:n
         if j in perdir
             @loop a[I,i] = a[CIj(j,I,N[j]-1),i] over I ∈ face(N,1,j)
@@ -257,12 +258,12 @@ function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
         else
             if i==j # Normal direction, Dirichlet
                 for s ∈ (1,2)
-                    @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,s,j)
+                    @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(size_u(a)[1],s,j)
                 end
-                (!saveexit || i>1) && (@loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,N[j],j)) # overwrite exit
+                (!saveexit || i>1) && (@loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(size_u(a)[1],size(a,j),j)) # overwrite exit
             else    # Tangential directions, Neumann
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I+δ(j,I),i]-uBC(i,loc(i,I+δ(j,I),eltype(a)),t) over I ∈ face(N,1,j)
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I-δ(j,I),i]-uBC(i,loc(i,I-δ(j,I),eltype(a)),t) over I ∈ face(N,N[j],j)
+                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I+δ(j,I),i]-uBC(i,loc(i,I+δ(j,I),eltype(a)),t) over I ∈ face(size_u(a)[1],1,j)
+                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I-δ(j,I),i]-uBC(i,loc(i,I-δ(j,I),eltype(a)),t) over I ∈ face(size_u(a)[1],size(a,j),j)
             end
         end
     end
