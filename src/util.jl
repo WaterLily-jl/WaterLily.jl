@@ -31,45 +31,6 @@ function _interp(x::SVector{D,T}, arr::AbstractArray{T}, c...) where {D,T}
     end)
 end
 
-"""
-    sgs!(flow, u, t; νₜ, S, Cs, Δ)
-
-Implements a user-defined function `udf` to model subgrid-scale LES stresses based on the Boussinesq approximation
-    τᵃᵢⱼ = τʳᵢⱼ - (1/3)τʳₖₖδᵢⱼ = -2νₜS̅ᵢⱼ
-where
-            ▁▁▁▁
-    τʳᵢⱼ =  uᵢuⱼ - u̅ᵢu̅ⱼ
-
-and we add -∂ⱼ(τᵃᵢⱼ) to the RHS as a body force (the isotropic part of the tensor is automatically modelled by the pressure gradient term).
-Users need to define the turbulent viscosity function `νₜ` and pass it as a keyword argument to this function together with rate-of-strain
-tensor array buffer `S`, Smagorinsky constant `Cs`, and filter width `Δ`.
-For example, the standard Smagorinsky–Lilly model for the sub-grid scale stresses is
-
-    νₜ = (CₛΔ)²|S̅ᵢⱼ|=(CₛΔ)²√(2S̅ᵢⱼS̅ᵢⱼ)
-
-It can be implemented as
-    `smagorinsky(I::CartesianIndex{m}; S, Cs, Δ) where m = (Cs*Δ)^2*sqrt(2sum(S[I,i,j]^2 for i ∈ 1:m, j ∈ 1:m))`
-and passed into `sim_step!` as a keyword argument together with the variables that the function needs (`S`, `Cs`, and `Δ`):
-    `sim_step!(sim, ...; udf=sgs!, νₜ=smagorinsky, S, Cs, Δ)`
-`νₜ` runs inside a kernel, so it must be GPU-compatible.
-"""
-function sgs!(flow, u, t; νₜ, S, Cs, Δ)
-    N,n = size_u(u); σ = flow.σ
-    @loop S[I,:,:] .= WaterLily.S(I,u) over I ∈ inside(σ)
-    @inside σ[I] = νₜ(I;S,Cs,Δ)
-    for j ∈ 1:n # νₜ in the ghost cells: periodic image, or the nearest cell
-        l,r = j in flow.perdir ? (N[j]-1,2) : (2,N[j]-1)
-        @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,1,j)
-        @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,N[j],j)
-    end
-    for i ∈ 1:n, j ∈ 1:n # upper minus lower flux of each momentum cell
-        @loop flow.f[I,i] += νₜ2S(i,j,I+δ(j,I),σ,u)-νₜ2S(i,j,I,σ,u) over I ∈ inside(σ)
-    end
-end
-# SGS flux `2νₜS̅ᵢⱼ` of `u[I,i]` through its lower face `j`, with `νₜ` interpolated to it: the centre of cell `I-δᵢ` (i=j) or the edge of four cells
-@fastmath @inline νₜ2S(i,j,I,σ,u) = @inbounds (i==j ? σ[I-δ(j,I)] :
-    (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*(∂(j,CI(I,i),u)+∂(i,CI(I,j),u))
-
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
 
 """
