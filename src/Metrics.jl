@@ -46,6 +46,13 @@ less accurately than inline terms because of the staggered grid.
         @inbounds(u[I+δ(j,I),i]+u[I+δ(j,I)+δ(i,I),i]
                  -u[I-δ(j,I),i]-u[I-δ(j,I)+δ(i,I),i])/4)
 
+"""
+    ∇u(I::CartesianIndex,u)
+
+Velocity gradient tensor `A[i,j] = ∂uᵢ/∂xⱼ` at the center of cell `I`.
+"""
+@inline ∇u(I::CartesianIndex{D},u) where D = SMatrix{D,D}(∂(i,j,I,u) for i ∈ 1:D, j ∈ 1:D)
+
 using LinearAlgebra: eigvals, Hermitian
 """
     λ₂(I::CartesianIndex{3},u)
@@ -55,7 +62,7 @@ See [https://en.wikipedia.org/wiki/Lambda2_method](https://en.wikipedia.org/wiki
 Jeong, J., & Hussain, F., doi:[10.1017/S0022112095000462](https://doi.org/10.1017/S0022112095000462)
 """
 function λ₂(I::CartesianIndex{3},u)
-    J = @SMatrix [∂(i,j,I,u) for i ∈ 1:3, j ∈ 1:3]
+    J = ∇u(I,u)
     S,Ω = (J+J')/2,(J-J')/2
     eigvals(Hermitian(S^2+Ω^2))[2]
 end
@@ -154,7 +161,7 @@ end
 
 Rate-of-strain tensor.
 """
-@inline S(I::CartesianIndex{D},u) where D = SMatrix{D,D}((∂(i,j,I,u)+∂(j,i,I,u))/2 for i ∈ 1:D, j ∈ 1:D)
+@inline S(I::CartesianIndex,u) = (A = ∇u(I,u); (A+A')/2)
 @inline Snds(I,u,body,t) = (n = nds(body,loc(0,I,eltype(u)),t); iszero(n) ? n : S(I,u)*n)
 
 """
