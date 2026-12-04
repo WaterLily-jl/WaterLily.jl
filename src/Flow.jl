@@ -68,13 +68,13 @@ function boundaries!(r,u,ν,j,N,λ,bc)
 end
 # Neumann BC
 @fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Neumann)
-    I,i,IN = Base.front(Ii),last(Ii),CIj(j,Ii,N)
+    I,i,IN = CI(Base.front(Tuple(Ii))),last(Tuple(Ii)),CIj(j,Ii,N)
     @inbounds r[Ii] += ϕuL(j,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[CIj(j,Ii,N-1)] -= ϕuR(j,IN,u,ϕ(i,CI(Base.front(IN),j),u),λ) - ν*∂(j,IN,u)
+    @inbounds r[CIj(j,Ii,N-1)] -= ϕuR(j,IN,u,ϕ(i,CI(Base.front(Tuple(IN))...,j),u),λ) - ν*∂(j,IN,u)
 end
 # Periodic BC
 @fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Periodic)
-    I,i = Base.front(Ii),last(Ii)
+    I,i = CI(Base.front(Tuple(Ii))),last(Tuple(Ii))
     Φ = ϕuP(j,CIj(j,Ii,N-2),Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
     @inbounds r[Ii] += Φ; @inbounds r[CIj(j,Ii,N-1)] -= Φ
 end
@@ -85,7 +85,7 @@ end
 Accounts for applied and reference-frame acceleration using `rᵢ += g(i,x,t)+dU(i,x,t)/dt`
 """
 accelerate!(r,t,::Nothing,::Union{Nothing,Tuple}) = nothing
-accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Ii),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
+accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Tuple(Ii)),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
 accelerate!(r,t,g::Function,::Union{Nothing,Tuple}) = accelerate!(r,t,g)
 accelerate!(r,t,::Nothing,U::Function) = accelerate!(r,t,(i,x,t)->derivative(τ->U(i,x,τ),t))
 accelerate!(r,t,g::Function,U::Function) = accelerate!(r,t,(i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t))
@@ -97,7 +97,7 @@ Apply a vector function `f(i,x)` to the faces of a uniform staggered array `c` o
 a function `f(x)` to the center of a uniform array `c`.
 """
 apply!(f,c) = hasmethod(f,Tuple{Int,CartesianIndex}) ? applyV!(f,c) : applyS!(f,c)
-applyV!(f,c) = @loop c[Ii] = f(last(Ii),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
+applyV!(f,c) = @loop c[Ii] = f(last(Tuple(Ii)),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
 applyS!(f,c) = @loop c[I] = f(loc(0,I,eltype(c))) over I ∈ CartesianIndices(c)
 
 ic_function(uBC::Function) = (i,x)->uBC(i,x,0)
