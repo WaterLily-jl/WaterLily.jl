@@ -1,5 +1,10 @@
 # WaterLily.jl release notes
 
+## v1.13
+
+- **Breaking:** WaterLily no longer defines `Base.front` and `Base.last` for a `CartesianIndex` (type piracy). Julia 1.11 and 1.12 have neither method, and no Julia version has `Base.front(::CartesianIndex)`, so code that splits a component index `Ii` into its cell index and component should use `CartesianIndex(Base.front(Tuple(Ii)))` and `last(Tuple(Ii))`. Inside `@loop` use `Tuple(Ii)`, not `Ii.I`: `@loop` passes any `a.b` in its body to the kernel as an argument. BiotSavartBCs and LilyPad need matching updates.
+- **Aqua.jl checks**: a new `aqua` test set runs [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl) on the package (method ambiguities, unbound type parameters, undefined exports, stale dependencies, compat entries, type piracy and persistent tasks) with no exclusions. To pass it, the undefined `Bodies` export is removed, `loc(i,I,T)` takes an integer `i` (it was ambiguous with `loc(Ii,T)`), the `Base.eps` method for `ForwardDiff.Dual` types is removed (ForwardDiff's own returns `eps` of the value type rather than the tag's type, which only differs for nested `Dual`s with mixed precision), and every dependency and weak dependency has a compat entry.
+
 ## v1.12
 
 - **Breaking:** `δv(L,I)` replaces `δv(D,I)` and `diagonal`, so a domain face zeroed by `BC!` no longer counts as solid where a body crosses it; the projection source is `project_source(I,u,V,L)` ([#395](https://github.com/WaterLily-jl/WaterLily.jl/pull/395)). BiotSavartBCs needs [#41](https://github.com/WaterLily-jl/BiotSavartBCs.jl/pull/41).

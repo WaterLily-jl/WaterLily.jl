@@ -33,6 +33,7 @@ Read this before touching a kernel; most bugs are a ghost-cell, staggering or co
 - `loc(0,I)` is the center of cell `I` (`I .- 1.5`), `loc(i,I)` its lower face `i`. The physical domain spans `[0,N]` in cell units; signed-distance functions use this frame.
 - `inside_u(dims,j)` is the interior of the faces normal to `j`; `inside_u(dims)` covers every component at once. `slice(dims,i,j)` is the plane at index `i` of axis `j`; `face(dims,i,j)` is the same plane as a range over the other axes, so `@loop` lays its workgroups along it. Use `face` for boundary loops.
 - `δ(i,I)` is the unit index along `i`, `CIj(j,I,k)` replaces component `j` of `I`.
+- A component index `Ii` (as in `u[Ii]`) splits into the cell index `CI(Base.front(Tuple(Ii)))` and the component `last(Tuple(Ii))`. Base has no `front` for a `CartesianIndex` (nor `last` before Julia 1.13), and inside `@loop` `Ii.I` fails, because `@loop` passes any `a.b` in its body to the kernel as an argument.
 
 All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = ...`). It becomes a `@simd` loop with the `"SIMD"` backend preference, or a KernelAbstractions kernel with the default `"KernelAbstractions"` preference, launched on the backend of the **first array in the expression**. `R` can be any array of indices on that device. Kernel bodies must be allocation-free (use `SVector`/`SMatrix`), type-stable and work for any dimension (iterate with `for i in 1:n` or `ntuple`, never hard-code an axis). Fuse statements that share data into one `@loop` with `;`. Prefer one kernel for every backend; add a backend-specific method only where a library does better (e.g. `perdot` and `L₂` in `src/Poisson.jl`: a plain sum on `::CPU`, an AcceleratedKernels `mapreduce` on any other `::Backend`). KernelAbstractions 0.10 makes `GPU` an alias of `Backend`, so dispatch on `::CPU` and `::Backend`.
 
@@ -88,6 +89,7 @@ WATERLILY_BACKENDS=cpu,cuda julia --project -e 'using Pkg; Pkg.test(test_args=["
 - The test dependencies are in `test/Project.toml`, which loads WaterLily from this checkout. `julia --project=test` gives an environment for running test code by hand.
 - With the `"SIMD"` backend preference only `test_alloc.jl` runs (allocation checks); with `"KernelAbstractions"` every other set runs. CI runs both, on Julia 1.11 and 1.13, and Buildkite runs the GPU backends.
 - New behavior needs a test in the matching `test_*.jl`, looping over `arrays` so it also runs on GPUs. `test_alloc.jl` requires zero allocations from `mom_step!`, `measure!(sim)` and `sim_step!`, so a change to a hot path must keep it passing.
+- `test_aqua.jl` runs [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl) (`Pkg.test(test_args=["aqua"])`): every dependency and weak dependency needs a `[compat]` entry, and a method ambiguity, type piracy, undefined export or stale dependency fails the set. It has no exclusions: fix the cause instead of adding one.
 
 ## Performance
 
