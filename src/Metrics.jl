@@ -187,16 +187,24 @@ total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)
 function body_momentum!(a,body,ϵ)
     T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
     ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
-    @loop a.f[I,:] .= body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t) over I ∈ R
+    @loop a.f[I,:] .= body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t) over I ∈ R
     R
 end
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
-@inline function face_momentum(Ii,u,u⁰,p,μ₀,ν,λ,perdir,N,Δt,g,body,ϵ,t)
+@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t)
     (I,i),x = splitn(Ii),loc(Ii,eltype(p))
-    sdf(body,x,t;fastd²=ϵ^2)<ϵ || return zero(eltype(p))
+    (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
     r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
-    r-∂(i,I,p)-μ₀[Ii]*((u[Ii]-u⁰[Ii])/Δt-gᵢ(g,i,x,t))
+    r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ)+μ₀[Ii]*gᵢ(g,i,x,t)
+end
+@inline function fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ)
+    d≤-ϵ && return zero(d)
+    i,m,Vₜ = last(Ii),μ₀[Ii],V[Ii]
+    if abs(WaterLily.μ₀(d,ϵ)-m)>√eps(m) # μ₀ and V measured at another time
+        d,_,v = measure(body,x,t); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
+    end
+    (u[Ii]-u⁰[Ii]-(1-m)*(Vₜ-measure(body,x,t-Δt)[3][i]))/Δt
 end
 gᵢ(::Nothing,i,x,t) = zero(eltype(x))
 gᵢ(g,i,x,t) = g(i,x,t)
