@@ -121,9 +121,9 @@ end
 @testset "total_force and total_moment on exact viscous fields" begin
     # Stokes' second problem: a slab oscillating in x, read between two time levels of the exact field
     ν, k = 0.25, 1/8; ω = 2ν*k^2
-    sim = Simulation((8,128), (0,0), 1; U=1, ν, body=AutoBody((x,t)->abs(x[2]-64)-8), perdir=(1,), T=Float64)
+    t, Δt = π/2ω, 0.25 # the slab moves with the field, read at sim times -Δt and 0
+    sim = Simulation((8,128), (0,0), 1; U=1, ν, Δt, body=AutoBody((x,τ)->abs(x[2]-64)-8,(x,τ)->x-SA[sin(ω*(τ+t+Δt))/ω,0]), perdir=(1,), T=Float64)
     u(i,x,t) = (d = abs(x[2]-64)-8; i==1 ? (d<0 ? cos(ω*t) : exp(-k*d)*cos(ω*t-k*d)) : 0.0)
-    t, Δt = π/2ω, sim.flow.Δt[end]
     apply!((i,x)->u(i,x,t),sim.flow.u⁰); apply!((i,x)->u(i,x,t+Δt),sim.flow.u)
     @test WaterLily.total_force(sim)[1] ≈ 16ν*k*(cos(ω*(t+Δt))-sin(ω*(t+Δt))) rtol=0.01 # both faces, minus the drag
     # Taylor-Couette: an inner cylinder spinning inside a fixed ring, Re=5
