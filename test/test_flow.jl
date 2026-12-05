@@ -193,6 +193,7 @@ end
             body=AutoBody((x,t)->√sum(abs2,x .-H*radius)-radius))
         sim = make_accel_circle(); sim_step!(sim)
         @test isapprox(WaterLily.pressure_force(sim)/(π*sim.L^2),[-1,0],atol=0.04)
+        @test isapprox(WaterLily.total_force(sim)/(π*sim.L^2),[-1,0],atol=0.04) # g and ∂u/∂t terms
         @test GPUArrays.@allowscalar maximum(sim.flow.u)/sim.flow.u[2,2,1] > 1.91 # ≈ 2U
         foreach(i->sim_step!(sim),1:3)
         @test all(sim.pois.n .≤ 2)
