@@ -3,7 +3,7 @@ using Makie, Meshing
 @testset "WaterLilyMeshingExt.jl" begin
     # create a spherical signed distance function
     n = 16
-    grid = range(0, n; length=n) # 16 evently spaced coordinates from 0 to n
+    grid = range(0, n; length=n) # 16 evenly spaced coordinates from 0 to n
     center = (n + 1) / 2
     radius = 5
     sdf = [
