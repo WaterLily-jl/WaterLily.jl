@@ -198,13 +198,13 @@ boxed(f,R) = @view f[R.indices...,:]
     r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
     r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ)+μ₀[Ii]*gᵢ(g,i,x,t)
 end
-@inline function fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ)
-    d≤-ϵ && return zero(d)
-    i,m,Vₜ = last(Ii),μ₀[Ii],V[Ii]
+@inline function fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ) where T
+    d≤-ϵ && return zero(T)
+    i,m,Vₜ,d² = last(Ii),μ₀[Ii],V[Ii],(2+ϵ)^2
     if abs(WaterLily.μ₀(d,ϵ)-m)>√eps(m) # μ₀ and V measured at another time
-        d,_,v = measure(body,x,t); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
+        d,_,v = measure(body,x,t;fastd²=d²); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
     end
-    (u[Ii]-u⁰[Ii]-(1-m)*(Vₜ-measure(body,x,t-Δt)[3][i]))/Δt
+    T((u[Ii]-u⁰[Ii]-(1-m)*(Vₜ-measure(body,x,t-Δt;fastd²=d²)[3][i]))/Δt)
 end
 gᵢ(::Nothing,i,x,t) = zero(eltype(x))
 gᵢ(g,i,x,t) = g(i,x,t)
