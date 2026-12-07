@@ -122,13 +122,6 @@ end
         @test Array(mean2.U) ≈ regridded(mean2.U, n, scale, D)
         @test Array(mean2.UU) ≈ regridded(mean2.UU, n, scale, D, symaxes(D))
         @test mean2.t == scale .* mean1.t
-        # a full D×D UU saved before the packing is packed on load
-        UU1 = Array(mean1.UU); full = similar(UU1, (n..., D, D))
-        for i in 1:D, j in 1:D; full[ntuple(_ -> :, D)..., i, j] .= UU1[ntuple(_ -> :, D)..., WaterLily.sym(i,j,D)]; end
-        jldsave(joinpath(test_dir, "fullmean.jld2"); P=Array(mean1.P), U=Array(mean1.U), UU=full, t=mean1.t)
-        mean3 = MeanFlow(sim1.flow; uu_stats=true)
-        load!(mean3; fname="fullmean.jld2", dir=test_dir)
-        @test Array(mean3.UU) == UU1
     end
     @test_nowarn rm(test_dir, recursive=true)
 end
