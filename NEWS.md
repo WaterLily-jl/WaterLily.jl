@@ -1,5 +1,9 @@
 # WaterLily.jl release notes
 
+## v1.13
+
+- **VTK files hold the interior cells at their physical coordinates** ([#424](https://github.com/WaterLily-jl/WaterLily.jl/pull/424)): `vtkWriter` writes the cells of `inside(p)`, cell `I` centered at `loc(0,I)`, so ParaView shows the domain `[0,N]` and no longer draws or filters the unset ghost values of the pressure and derived fields. `include_bc=true` also writes the ghost cells, hidden in ParaView by a `vtkGhostType` array. `load!` reads both, and older files, and rebuilds the ghosts of an interior-only file with `BC!`: that restart is exact for the conditions of `uBC`, while `exitBC` and the boundary conditions of other packages need `include_bc=true`.
+
 ## v1.12
 
 - **Breaking:** `δv(L,I)` replaces `δv(D,I)` and `diagonal`, so a domain face zeroed by `BC!` no longer counts as solid where a body crosses it; the projection source is `project_source(I,u,V,L)` ([#395](https://github.com/WaterLily-jl/WaterLily.jl/pull/395)). BiotSavartBCs needs [#41](https://github.com/WaterLily-jl/BiotSavartBCs.jl/pull/41).
