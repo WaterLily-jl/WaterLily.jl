@@ -61,7 +61,7 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
         check_sizes(sz, size(P), scale)
         regrid!(meanflow.P, P, sz, scale)
         regrid!(meanflow.U, obj["U"], sz, scale)
-        isnothing(meanflow.UU) || regrid!(meanflow.UU, obj["UU"], sz, scale; comps=packed_comps(length(sz)))
+        isnothing(meanflow.UU) || regrid!(meanflow.UU, obj["UU"], sz, scale; comps=sym_comps(length(sz)))
         empty!(meanflow.t)
         push!(meanflow.t, (scale .* obj["t"])...)
     end
@@ -70,7 +70,7 @@ end
 check_sizes(a, b, s) = s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
 
 # components `(i,j)` of a symmetric tensor in the order of `UU`
-function packed_comps(N)
+function sym_comps(N)
     ij = Vector{NTuple{2,Int}}(undef, N*(N+1)÷2)
     for i in 1:N, j in i:N; ij[sym(i,j,N)] = (i,j); end
     ij
