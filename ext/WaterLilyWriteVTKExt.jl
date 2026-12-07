@@ -69,7 +69,7 @@ corners, the only locations `at` in a `vti` image. Vector components go first.
 function vtk_data(a,at,N)
     ndims(a)>length(N) && (a = components_first(a))
     at==:center && return VTKCellData(),a
-    all(!iszero,WaterLily.stagger(at,length(N))) || throw(ArgumentError("no $at location in a vti image"))
+    all(==(-0.5),WaterLily.stagger(at,length(N))) || throw(ArgumentError("no $at location in a vti image"))
     b = zeros(eltype(a), size(a)[1:end-length(N)]..., (N.+1)...); b[CartesianIndices(a)] .= a
     return VTKPointData(),b
 end

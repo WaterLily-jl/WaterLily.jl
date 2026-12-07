@@ -16,7 +16,9 @@ end
         vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
         @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
         @test WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))[CartesianIndices(sim.flow.p)] == pc(sim)
-        @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("u"=>pc=>(:face,1))), sim)
+        for at in ((:face,1),CartesianIndex(1,2)) # only the corner is a point in a vti image
+            @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("u"=>pc=>at)), sim)
+        end
 
         # re start the sim from a paraview file
         restart = sphere_sim(;D,mem);
