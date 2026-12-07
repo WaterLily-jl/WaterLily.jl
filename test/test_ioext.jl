@@ -16,9 +16,20 @@ end
         vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
         @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
         @test WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))[CartesianIndices(sim.flow.p)] == pc(sim)
-        for at in ((:face,1),CartesianIndex(1,2)) # only the corner is a point in a vti image
-            @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("u"=>pc=>at)), sim)
+        # elsewhere fields are interpolated to the cell centers, exactly for a linear one, and tensors are row-major
+        f(x) = sum(k*x[k] for k in 1:D)
+        lin(at) = sim -> (s = SVector(WaterLily.stagger(at,D,Float32)); [f(loc(0,I,Float32)+s) for I in CartesianIndices(sim.flow.p)])
+        tensor(sim) = [Float32(10i+j) for I in CartesianIndices(sim.flow.p), i in 1:D, j in 1:D]
+        ats = ((:face,1),(:edge,1),CartesianIndex(1,2))
+        wr = vtkWriter("test_vtk_at_$D";dir="TEST_DIR",attrib=Dict("t"=>tensor,("f$k"=>(lin(at)=>at) for (k,at) in enumerate(ats))...))
+        save!(wr, sim); close(wr)
+        data = get_cell_data(VTKFile("TEST_DIR/test_vtk_at_$(D)_000000.vti"))
+        for k in eachindex(ats)
+            fk = WaterLily.squeeze(get_data_reshaped(data["f$k"]; cell_data=true))
+            @test all(fk[I] ≈ f(loc(0,I,Float32)) for I in inside(sim.flow.p))
         end
+        @test get_data(data["t"])[:,1] == Float32[10i+j for i in 1:D for j in 1:D]
+        @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>pc=>:middle)), sim)
 
         # re start the sim from a paraview file
         restart = sphere_sim(;D,mem);

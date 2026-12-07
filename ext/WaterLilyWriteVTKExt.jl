@@ -17,7 +17,8 @@ pvd_collection(fname;append=false) = paraview_collection(fname;append=append)
 Generates a `VTKWriter` that hold the collection name to which the `vtk` files are written.
 The default attributes that are saved are the `Velocity` and the `Pressure` fields.
 Custom attributes can be passed to the `attrib` keyword as a `Dict` of `name=>func`, written as cell data,
-or `name=>(func=>:corner)`, written as point data at the cell corners (see `WaterLily.stagger`).
+or `name=>(func=>at)` for a field at another location `at` (see `WaterLily.stagger`): point data at the cell
+corners, and interpolated to the cell centers anywhere else.
 """
 struct VTKWriter
     fname         :: String
@@ -64,15 +65,17 @@ end
     vtk_data(a,at,N)
 
 Cell data for a field `a` at the cell centers, or point data padded to the `N.+1` points for a field at the cell
-corners, the only locations `at` in a `vti` image. Vector components go first.
+corners, the only locations `at` in a `vti` image. A field anywhere else is linearly interpolated to the cell centers.
 """
-function vtk_data(a,at,N)
-    ndims(a)>length(N) && (a = components_first(a))
-    at==:center && return VTKCellData(),a
-    all(==(-0.5),WaterLily.stagger(at,length(N))) || throw(ArgumentError("no $at location in a vti image"))
-    b = zeros(eltype(a), size(a)[1:end-length(N)]..., (N.+1)...); b[CartesianIndices(a)] .= a
-    return VTKPointData(),b
+function vtk_data(a::AbstractArray{T},at,N) where T
+    D = length(N); s = WaterLily.stagger(at,D)
+    all(==(-0.5),s) || return VTKCellData(),components_first(all(iszero,s) ? a : center(a,s,N),D)
+    b = zeros(T, (N.+1)..., size(a)[D+1:end]...); b[CartesianIndices(a)] .= a
+    return VTKPointData(),components_first(b,D)
 end
+# interpolate each component a[:,c] from its offset `s` to the cell centers, as `interp` does from the faces
+center(a::AbstractArray{T},s,N) where T = [WaterLily._interp(WaterLily._interp_clamp(loc(0,I,T) .- T.(s), N), a, c.I...)
+                                           for I in CartesianIndices(N), c in CartesianIndices(size(a)[length(N)+1:end])]
 """
     close(w::VTKWriter)
 
@@ -80,11 +83,11 @@ Closes the `VTKWriter`, this is required to write the collection file.
 """
 close(w::VTKWriter)=(vtk_save(w.collection);nothing)
 """
-    components_first(a::Array)
+    components_first(a::Array,D=ndims(a)-1)
 
-Permute the dimensions such that the u₁,u₂,(u₃) components of a vector field are the first dimensions and not the last
-this is reqired for the vtk file.
+Move the component axes of a vector or tensor field `a[I,i,j]` in front of its `D` grid axes, as the `vtk`
+file requires. They are reversed, so the components of a tensor are numbered row-major: `a[I,1,1]`, `a[I,1,2]`, ...
 """
-components_first(a::AbstractArray{T,N}) where {T,N} = permutedims(a,[N,1:N-1...])
+components_first(a::AbstractArray{T,N},D=N-1) where {T,N} = N==D ? a : permutedims(a,(N:-1:D+1...,1:D...))
 
 end # module
