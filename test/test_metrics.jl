@@ -15,6 +15,8 @@ import WaterLily: ×
         @test [WaterLily.sym(i,j,D) for (i,j) in ij] == 1:D*(D+1)÷2
         @test all(WaterLily.sym(i,j,D) == WaterLily.sym(j,i,D) for i in 1:D, j in 1:D)
     end
+    @test WaterLily.uu_at(1,2) == WaterLily.uu_at(2,1) == (:edge,3) && WaterLily.uu_at(1,3) == (:edge,2)
+    @test WaterLily.uu_at(2,3) == (:edge,1) && WaterLily.uu_at(2,2) == (:face,2)
     for f ∈ arrays
         u = zeros(3,4,5,3) |> f; apply!((i,x)->x[i]+prod(x),u)
         p = zeros(3,4,5) |> f
@@ -111,17 +113,11 @@ import WaterLily: ×
         @test all(isapprox.(Array(sim.flow.u), Array(meanflow.U); atol=√eps(T))) # can't broadcast isapprox for GPUArrays...
         @test all(isapprox.(Array(sim.flow.p), Array(meanflow.P); atol=√eps(T)))
         @test size(meanflow.UU) == (size(sim.flow.p)..., 3) # packed symmetric tensor
-        for i in 1:ndims(sim.flow.p), j in 1:ndims(sim.flow.p)
-            k = WaterLily.sym(i,j,2)
-            @test all(isapprox.(Array(sim.flow.u)[:,:,i] .* Array(sim.flow.u)[:,:,j], Array(meanflow.UU)[:,:,k]; atol=√eps(T)))
-        end
-        τ = uu(meanflow)
-        for i in 1:ndims(sim.flow.p), j in 1:ndims(sim.flow.p)
-            k = WaterLily.sym(i,j,2)
-            @test all(isapprox.(
-                Array(meanflow.UU)[:,:,k] .- Array(meanflow.U)[:,:,i].*Array(meanflow.U)[:,:,j],
-                Array(τ)[:,:,k]; atol=√eps(T))
-            )
+        R = CartesianIndices(map(n -> 2:n, size(sim.flow.p)))
+        u, U, UU, τ = Array(sim.flow.u), Array(meanflow.U), Array(meanflow.UU), Array(uu(meanflow))
+        for i in 1:2 # steady flow: the diagonal stresses vanish
+            @test all(isapprox(UU[I,WaterLily.sym(i,i,2)], u[I,i]^2; atol=√eps(T)) for I in R)
+            @test all(isapprox(τ[I,WaterLily.sym(i,i,2)], 0; atol=√eps(T)) for I in R)
         end
         @test_throws DimensionMismatch uu!(similar(meanflow.UU, (size(sim.flow.p)..., 2, 2)), meanflow)
         @test WaterLily.time(sim.flow) == WaterLily.time(meanflow)
@@ -136,19 +132,21 @@ import WaterLily: ×
         @test size(meanflow2.P) == size(meanflow.P)
         @test size(meanflow2.UU) == size(meanflow.UU)
 
-        # 3D packed statistics against the full u⊗u tensor, including i > j
-        flow = Flow((8,6,4),(0,0,0); T, mem=f)
-        copyto!(flow.u, rand(T, size(flow.u)))
-        meanflow3 = MeanFlow(flow; uu_stats=true, t_init=0)
-        WaterLily.update!(meanflow3, flow)
-        @test size(meanflow3.UU) == (size(flow.p)..., 6)
-        copyto!(meanflow3.U, rand(T, size(flow.u))) # so that uu is not zero
-        u, U = Array(flow.u), Array(meanflow3.U)
-        UU, τ = Array(meanflow3.UU), Array(uu(meanflow3))
-        for i in 1:3, j in 1:3
-            k = WaterLily.sym(i,j,3)
-            @test UU[:,:,:,k] ≈ u[:,:,:,i] .* u[:,:,:,j]
-            @test τ[:,:,:,k] ≈ UU[:,:,:,k] .- U[:,:,:,i] .* U[:,:,:,j]
+        # linear fields are exact at the location of each component, including i > j
+        ulin(i,x) = i + (x[1]/2 + x[2]/4 + x[end]/8) / i
+        Ulin(i,x) = 1 - i*x[1]/8 + x[2]/16
+        for N in ((8,6),(8,6,4))
+            D = length(N); flow = Flow(N,ntuple(_ -> 0,D); T, mem=f)
+            apply!(ulin, flow.u); meanflow = MeanFlow(flow; uu_stats=true, t_init=0)
+            WaterLily.update!(meanflow, flow); apply!(Ulin, meanflow.U)
+            @test size(meanflow.UU) == ((N.+2)..., D*(D+1)÷2)
+            UU, τ, R = Array(meanflow.UU), Array(uu(meanflow)), CartesianIndices(map(n -> 2:n+2, N))
+            for i in 1:D, j in 1:D
+                k, s = WaterLily.sym(i,j,D), SVector(WaterLily.stagger(WaterLily.uu_at(i,j),D,T))
+                uu_lin(I,F) = (x = loc(0,I,T) + s; F(i,x)*F(j,x))
+                @test all(UU[I,k] ≈ uu_lin(I,ulin) for I in R)
+                @test all(τ[I,k] ≈ uu_lin(I,ulin) - uu_lin(I,Ulin) for I in R)
+            end
         end
     end
 end

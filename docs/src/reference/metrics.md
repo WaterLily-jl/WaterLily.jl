@@ -42,7 +42,7 @@ Order   = [:function]
 A [`MeanFlow`](@ref) accumulates the running mean of the pressure and the velocity as the
 simulation steps and, with `uu_stats=true`, of the velocity products ``u_i u_j`` too, from which
 `uu` returns the Reynolds stresses. Both tensors are symmetric and stored packed, one field per
-distinct component, indexed by [`sym`](@ref).
+distinct component, indexed by [`sym`](@ref) and placed on the grid by [`uu_at`](@ref).
 
 ```@autodocs
 Modules = [WaterLily]
