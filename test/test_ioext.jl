@@ -12,11 +12,11 @@ end
         pc(sim) = Array(sim.flow.p)
         wr = vtkWriter("test_vtk_reader_$D";dir="TEST_DIR",attrib=merge(default_attrib(),Dict("pc"=>pc=>:corner)))
         sim_step!(sim,1); save!(wr, sim); close(wr)
-        # fields are cell data, and point data padded with NaN to N+1 points at the corners
-        vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
-        @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
+        # the interior cells at their physical coordinates, as cell data, and point data at their corners with NaN past them
+        vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti"); R = inside(sim.flow.p)
+        @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk))) && ReadVTK.get_origin(vtk)[1:D] == zeros(D)
         pts = WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))
-        @test pts[CartesianIndices(sim.flow.p)] == pc(sim) && count(isnan,pts) == length(pts)-length(sim.flow.p)
+        @test pts[CartesianIndices(R)] == pc(sim)[R] && count(isnan,pts) == length(pts)-length(R)
         # elsewhere fields, or each of their components, are interpolated to the cell centers, exactly for a linear one
         f(x) = sum(k*x[k] for k in 1:D)
         lin(at) = sim -> [f(loc(0,I,Float32)+SVector(WaterLily.stagger(l,D,Float32))) for I in CartesianIndices(sim.flow.p), l in (at isa AbstractArray ? at : fill(at))]
@@ -26,14 +26,14 @@ end
         save!(wr, sim); close(wr)
         data = get_cell_data(VTKFile("TEST_DIR/test_vtk_at_$(D)_000000.vti"))
         for k in eachindex(ats)
-            fk = reshape(get_data(data["f$k"]),:,length(sim.flow.p)) # components × cells
-            @test all(fk[c,LinearIndices(sim.flow.p)[I]] ≈ f(loc(0,I,Float32)) for c in axes(fk,1), I in inside(sim.flow.p))
+            fk = reshape(get_data(data["f$k"]),:,size(R)...) # components × cells
+            @test all(fk[c,J] ≈ f(loc(0,R[J],Float32)) for c in axes(fk,1), J in CartesianIndices(R))
         end
         @test get_data(data["t"])[:,1] == Float32[10i+j for i in 1:D for j in 1:D] # tensors are row-major
         @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>pc=>:middle)), sim)
         @test_throws DimensionMismatch save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>tensor=>CartesianIndices((D,)))), sim)
 
-        # re start the sim from a paraview file
+        # re start the sim from a paraview file, rebuilding the ghosts with BC!
         restart = sphere_sim(;D,mem);
         load!(restart; fname="test_vtk_reader_$D.pvd")
 
@@ -51,9 +51,18 @@ end
         restart = sphere_sim(;D,mem); load!(restart; fname="test_vtk_old_$D.pvd")
         @test all(sim.flow.p .== restart.flow.p) && all(sim.flow.u .== restart.flow.u)
 
+        # with include_bc=true the ghosts are also written, hidden in ParaView, and read back: a restart
+        # is then exact also with a convective exit, whose outflow face is not rebuilt by BC!
+        sim = sphere_sim(;D,mem,exitBC=true); sim_step!(sim,1)
+        wr = vtkWriter("test_vtk_bc_$D";dir="TEST_DIR",include_bc=true); save!(wr,sim); close(wr)
+        vtk = VTKFile("TEST_DIR/test_vtk_bc_$(D)_000000.vti")
+        @test ReadVTK.get_origin(vtk)[1:D] == fill(-1,D) && count(==(0x20),get_data(get_cell_data(vtk)["vtkGhostType"])) == length(sim.flow.p)-length(R)
+        restart = sphere_sim(;D,mem,exitBC=true); load!(restart; fname="test_vtk_bc_$D.pvd")
+        @test all(sim.flow.p .== restart.flow.p) && all(sim.flow.u .== restart.flow.u)
+
         # clean-up
         @test_nowarn rm("TEST_DIR",recursive=true)
-        @test_nowarn rm("test_vtk_reader_$D.pvd"); @test_nowarn rm("test_vtk_old_$D.pvd")
+        for f in ("reader","old","at","bc"); @test_nowarn rm("test_vtk_$(f)_$D.pvd"); end
     end
 end
 
