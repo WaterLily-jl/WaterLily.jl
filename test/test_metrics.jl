@@ -9,6 +9,12 @@ import WaterLily: ×
     @test (@inferred WaterLily.ke(J,u32)) isa Float32
     @test (@inferred WaterLily.ω_θ(J,(0,0,1),x .+ (0,1,2),u32)) isa Float32 # Float64 `center` is converted
     @test WaterLily.ω_θ(J,(0,0,1),x,u32) === 0f0 # on the axis
+    # packed symmetric tensor index: symmetric, row-major over j ≥ i, a bijection onto 1:D(D+1)/2
+    for D in 2:3
+        ij = [(i,j) for i in 1:D for j in i:D]
+        @test [WaterLily.sym(i,j,D) for (i,j) in ij] == 1:D*(D+1)÷2
+        @test all(WaterLily.sym(i,j,D) == WaterLily.sym(j,i,D) for i in 1:D, j in 1:D)
+    end
     for f ∈ arrays
         u = zeros(3,4,5,3) |> f; apply!((i,x)->x[i]+prod(x),u)
         p = zeros(3,4,5) |> f
@@ -104,16 +110,20 @@ import WaterLily: ×
         end
         @test all(isapprox.(Array(sim.flow.u), Array(meanflow.U); atol=√eps(T))) # can't broadcast isapprox for GPUArrays...
         @test all(isapprox.(Array(sim.flow.p), Array(meanflow.P); atol=√eps(T)))
+        @test size(meanflow.UU) == (size(sim.flow.p)..., 3) # packed symmetric tensor
         for i in 1:ndims(sim.flow.p), j in 1:ndims(sim.flow.p)
-            @test all(isapprox.(Array(sim.flow.u)[:,:,i] .* Array(sim.flow.u)[:,:,j], Array(meanflow.UU)[:,:,i,j]; atol=√eps(T)))
+            k = WaterLily.sym(i,j,2)
+            @test all(isapprox.(Array(sim.flow.u)[:,:,i] .* Array(sim.flow.u)[:,:,j], Array(meanflow.UU)[:,:,k]; atol=√eps(T)))
         end
         τ = uu(meanflow)
         for i in 1:ndims(sim.flow.p), j in 1:ndims(sim.flow.p)
+            k = WaterLily.sym(i,j,2)
             @test all(isapprox.(
-                Array(meanflow.UU)[:,:,i,j] .- Array(meanflow.U)[:,:,i].*Array(meanflow.U)[:,:,j],
-                Array(τ)[:,:,i,j]; atol=√eps(T))
+                Array(meanflow.UU)[:,:,k] .- Array(meanflow.U)[:,:,i].*Array(meanflow.U)[:,:,j],
+                Array(τ)[:,:,k]; atol=√eps(T))
             )
         end
+        @test_throws DimensionMismatch uu!(similar(meanflow.UU, (size(sim.flow.p)..., 2, 2)), meanflow)
         @test WaterLily.time(sim.flow) == WaterLily.time(meanflow)
         WaterLily.reset!(meanflow)
         @test all(meanflow.U .== zero(T))
@@ -124,5 +134,21 @@ import WaterLily: ×
         meanflow2 = MeanFlow(size(sim.flow.p).-2; uu_stats=true)
         @test all(meanflow2.P .== zero(T))
         @test size(meanflow2.P) == size(meanflow.P)
+        @test size(meanflow2.UU) == size(meanflow.UU)
+
+        # 3D packed statistics against the full u⊗u tensor, including i > j
+        flow = Flow((8,6,4),(0,0,0); T, mem=f)
+        copyto!(flow.u, rand(T, size(flow.u)))
+        meanflow3 = MeanFlow(flow; uu_stats=true, t_init=0)
+        WaterLily.update!(meanflow3, flow)
+        @test size(meanflow3.UU) == (size(flow.p)..., 6)
+        copyto!(meanflow3.U, rand(T, size(flow.u))) # so that uu is not zero
+        u, U = Array(flow.u), Array(meanflow3.U)
+        UU, τ = Array(meanflow3.UU), Array(uu(meanflow3))
+        for i in 1:3, j in 1:3
+            k = WaterLily.sym(i,j,3)
+            @test UU[:,:,:,k] ≈ u[:,:,:,i] .* u[:,:,:,j]
+            @test τ[:,:,:,k] ≈ UU[:,:,:,k] .- U[:,:,:,i] .* U[:,:,:,j]
+        end
     end
 end

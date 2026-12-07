@@ -76,18 +76,21 @@ end
 end
 
 lin(y, c) = sum(Tuple(c); init=1f0) + sum(y .* (0.5f0, 0.25f0, 0.125f0)[1:length(y)])
-offset(c, N) = SVector{N,Float32}(count(==(d), Tuple(c))/2max(1, length(c)) for d in 1:N)
-function fill_lin!(a, N)
+# a component labelled by its axes `ij` sits at loc(0,I) minus half a cell along each of them, averaged
+offset(ij, N) = SVector{N,Float32}(count(==(d), ij)/2max(1, length(ij)) for d in 1:N)
+axes_of(a, N) = map(Tuple, CartesianIndices(size(a)[N+1:end]))
+symaxes(N) = [(i,j) for i in 1:N for j in i:N] # order of the packed MeanFlow.UU
+function fill_lin!(a, N, ijs=axes_of(a, N))
     h = Array(a)
-    for c in CartesianIndices(size(h)[N+1:end]), I in CartesianIndices(size(h)[1:N])
-        h[I, c] = lin(WaterLily.loc(0, I, Float32) - offset(c, N), c)
+    for (c, ij) in zip(CartesianIndices(size(h)[N+1:end]), ijs), I in CartesianIndices(size(h)[1:N])
+        h[I, c] = lin(WaterLily.loc(0, I, Float32) - offset(ij, N), c)
     end
     copyto!(a, h)
 end
-function regridded(a, n, scale, N)
+function regridded(a, n, scale, N, ijs=axes_of(a, N))
     h = similar(Array(a))
-    for c in CartesianIndices(size(h)[N+1:end]), I in CartesianIndices(size(h)[1:N])
-        s = offset(c, N)
+    for (c, ij) in zip(CartesianIndices(size(h)[N+1:end]), ijs), I in CartesianIndices(size(h)[1:N])
+        s = offset(ij, N)
         h[I, c] = lin(clamp.((WaterLily.loc(0, I, Float32) - s) / scale + s, 0, SVector(n) .- 2) - s, c)
     end
     h
@@ -110,15 +113,22 @@ end
         @test sim2.flow.Δt[end] == WaterLily.CFL(sim2.flow)
 
         mean1 = MeanFlow(sim1.flow; uu_stats=true)
-        fill_lin!(mean1.P, D); fill_lin!(mean1.U, D); fill_lin!(mean1.UU, D)
+        fill_lin!(mean1.P, D); fill_lin!(mean1.U, D); fill_lin!(mean1.UU, D, symaxes(D))
         push!(mean1.t, 1f0)
         save!("linmean.jld2", mean1; dir=test_dir)
         mean2 = MeanFlow(sim2.flow; uu_stats=true)
         load!(mean2; fname="linmean.jld2", dir=test_dir, scale)
         @test Array(mean2.P) ≈ regridded(mean2.P, n, scale, D)
         @test Array(mean2.U) ≈ regridded(mean2.U, n, scale, D)
-        @test Array(mean2.UU) ≈ regridded(mean2.UU, n, scale, D)
+        @test Array(mean2.UU) ≈ regridded(mean2.UU, n, scale, D, symaxes(D))
         @test mean2.t == scale .* mean1.t
+        # a full D×D UU saved before the packing is packed on load
+        UU1 = Array(mean1.UU); full = similar(UU1, (n..., D, D))
+        for i in 1:D, j in 1:D; full[ntuple(_ -> :, D)..., i, j] .= UU1[ntuple(_ -> :, D)..., WaterLily.sym(i,j,D)]; end
+        jldsave(joinpath(test_dir, "fullmean.jld2"); P=Array(mean1.P), U=Array(mean1.U), UU=full, t=mean1.t)
+        mean3 = MeanFlow(sim1.flow; uu_stats=true)
+        load!(mean3; fname="fullmean.jld2", dir=test_dir)
+        @test Array(mean3.UU) == UU1
     end
     @test_nowarn rm(test_dir, recursive=true)
 end

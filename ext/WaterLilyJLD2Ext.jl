@@ -2,7 +2,7 @@ module WaterLilyJLD2Ext
 
 using JLD2, WaterLily
 import WaterLily: save!, load!
-using WaterLily: SVector, loc, interp, CFL
+using WaterLily: SVector, loc, interp, CFL, sym
 
 """
     save!(fname, flow::AbstractFlow; dir="./")
@@ -53,7 +53,8 @@ load!(sim::AbstractSimulation, ::Val{:jld2}; kwargs...) = load!(sim.flow; kwargs
     load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1)
 
 Load time-averaged pressure, velocity, velocity-square, and time arrays from a JLD2-formatted binary file,
-interpolated as in `load!(flow::AbstractFlow)`.
+interpolated as in `load!(flow::AbstractFlow)`. A full `D×D` velocity-square tensor, as saved
+before it was packed, is packed on load.
 """
 function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1, kwargs...)
     jldopen(joinpath(dir, fname)) do obj
@@ -61,7 +62,7 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
         check_sizes(sz, size(P), scale)
         regrid!(meanflow.P, P, sz, scale)
         regrid!(meanflow.U, obj["U"], sz, scale)
-        isnothing(meanflow.UU) || regrid!(meanflow.UU, obj["UU"], sz, scale)
+        isnothing(meanflow.UU) || regrid!(meanflow.UU, packed(obj["UU"], length(sz)), sz, scale; comps=packed_comps(length(sz)))
         empty!(meanflow.t)
         push!(meanflow.t, (scale .* obj["t"])...)
     end
@@ -69,12 +70,21 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
 end
 check_sizes(a, b, s) = s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
 
-function regrid!(a, b, sz, scale)
+# components `(i,j)` of a symmetric tensor in the order of `UU`, and a full `D×D` one packed
+function packed_comps(N)
+    ij = Vector{NTuple{2,Int}}(undef, N*(N+1)÷2)
+    for i in 1:N, j in i:N; ij[sym(i,j,N)] = (i,j); end
+    ij
+end
+packed(UU, N) = ndims(UU) == N+2 ? stack(UU[ntuple(_ -> :, N)..., i, j] for (i,j) in packed_comps(N)) : UU
+
+# `comps` labels each trailing index of `b` by its axes, which set where the component sits
+function regrid!(a, b, sz, scale; comps=map(Tuple, CartesianIndices(size(b)[length(sz)+1:end])))
     size(a) == size(b) && scale == 1 && return copyto!(a, b)
     T, N = eltype(a), length(sz)
     b = copyto!(similar(a, size(b)), b)
-    for c in CartesianIndices(size(b)[N+1:end])
-        s, r = SVector{N,T}(count(==(d), Tuple(c))/2max(1, length(c)) for d in 1:N), inv(T(scale))
+    for (c, ij) in zip(CartesianIndices(size(b)[N+1:end]), comps)
+        s, r = SVector{N,T}(count(==(d), ij)/2max(1, length(ij)) for d in 1:N), inv(T(scale))
         x(I) = (loc(0, I, eltype(s)) - s) * r + s
         view(a, ntuple(_ -> :, N)..., c) .= interp.(x.(CartesianIndices(sz)), Ref(view(b, ntuple(_ -> :, N)..., c)))
     end
