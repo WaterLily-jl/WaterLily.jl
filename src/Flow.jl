@@ -75,7 +75,7 @@ end
 end
 # The flux through face `j` of `Ii` that `conv_diff!` uses, with the domain forms on faces 2 and N
 @inline face_flux(j,Ii,u,ν,λ,N,::Neumann) = Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuL) : Ii[j]==N ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
-@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic) # the seam carries one flux
+@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic)
     Ii = Ii[j]==N ? CIj(j,Ii,2) : Ii
     Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2)) : flux(j,Ii,u,ν,λ)
 end
