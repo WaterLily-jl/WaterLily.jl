@@ -18,9 +18,10 @@ Generates a `VTKWriter` that hold the collection name to which the `vtk` files a
 The default attributes that are saved are the `Velocity` and the `Pressure` fields.
 Custom attributes can be passed to the `attrib` keyword as a `Dict` of `name=>func`, written as cell data,
 or `name=>(func=>at)` for a field at another location `at` (see `WaterLily.stagger`): point data at the cell
-corners, and interpolated to the cell centers anywhere else. For a vector or tensor field, `at` can also be an
-array of the locations of its components, which are all interpolated to the cell centers, such as
-`CartesianIndices((D,D))` for `u[I,i]*u[I,j]` or `[(:edge,i) for i in 1:3]` for the 3D `curl`.
+corners, `NaN` on the last points past the ghost cells, and interpolated to the cell centers anywhere else.
+For a vector or tensor field, `at` can also be an array of the locations of its components, which are all
+interpolated to the cell centers, such as `CartesianIndices((D,D))` for `u[I,i]*u[I,j]` or `[(:edge,i) for i in 1:3]`
+for the 3D `curl`.
 """
 struct VTKWriter
     fname         :: String
@@ -66,9 +67,9 @@ end
 """
     vtk_data(a,at,N)
 
-Cell data for a field `a` at the cell centers, or point data padded to the `N.+1` points for a field at the cell
-corners, the only locations `at` in a `vti` image. A field anywhere else is linearly interpolated to the cell centers,
-as are the components of a field with an array `at` of their locations.
+Cell data for a field `a` at the cell centers, or point data padded with `NaN` to the `N.+1` points for a field at
+the cell corners, the only locations `at` in a `vti` image. A field anywhere else is linearly interpolated to the cell
+centers, as are the components of a field with an array `at` of their locations.
 """
 function vtk_data(a::AbstractArray{T},at,N) where T
     D = length(N); C = size(a)[D+1:end]
@@ -78,7 +79,7 @@ function vtk_data(a::AbstractArray{T},at,N) where T
     end
     s = WaterLily.stagger(at,D)
     all(==(-0.5),s) || return VTKCellData(),components_first(all(iszero,s) ? a : center(a,_->s,N),D)
-    b = zeros(T, (N.+1)..., C...); b[CartesianIndices(a)] .= a
+    b = fill(float(T)(NaN), (N.+1)..., C...); b[CartesianIndices(a)] .= a
     return VTKPointData(),components_first(b,D)
 end
 # interpolate each component a[:,c] from its offset `s(c)` to the cell centers, as `interp` does from the faces

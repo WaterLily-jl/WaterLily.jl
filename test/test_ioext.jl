@@ -12,10 +12,11 @@ end
         pc(sim) = Array(sim.flow.p)
         wr = vtkWriter("test_vtk_reader_$D";dir="TEST_DIR",attrib=merge(default_attrib(),Dict("pc"=>pc=>:corner)))
         sim_step!(sim,1); save!(wr, sim); close(wr)
-        # fields are cell data, and point data padded to N+1 points at the corners
+        # fields are cell data, and point data padded with NaN to N+1 points at the corners
         vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
         @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
-        @test WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))[CartesianIndices(sim.flow.p)] == pc(sim)
+        pts = WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))
+        @test pts[CartesianIndices(sim.flow.p)] == pc(sim) && count(isnan,pts) == length(pts)-length(sim.flow.p)
         # elsewhere fields, or each of their components, are interpolated to the cell centers, exactly for a linear one
         f(x) = sum(k*x[k] for k in 1:D)
         lin(at) = sim -> [f(loc(0,I,Float32)+SVector(WaterLily.stagger(l,D,Float32))) for I in CartesianIndices(sim.flow.p), l in (at isa AbstractArray ? at : fill(at))]
