@@ -16,20 +16,21 @@ end
         vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
         @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
         @test WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))[CartesianIndices(sim.flow.p)] == pc(sim)
-        # elsewhere fields are interpolated to the cell centers, exactly for a linear one, and tensors are row-major
+        # elsewhere fields, or each of their components, are interpolated to the cell centers, exactly for a linear one
         f(x) = sum(k*x[k] for k in 1:D)
-        lin(at) = sim -> (s = SVector(WaterLily.stagger(at,D,Float32)); [f(loc(0,I,Float32)+s) for I in CartesianIndices(sim.flow.p)])
+        lin(at) = sim -> [f(loc(0,I,Float32)+SVector(WaterLily.stagger(l,D,Float32))) for I in CartesianIndices(sim.flow.p), l in (at isa AbstractArray ? at : fill(at))]
         tensor(sim) = [Float32(10i+j) for I in CartesianIndices(sim.flow.p), i in 1:D, j in 1:D]
-        ats = ((:face,1),(:edge,1),CartesianIndex(1,2))
+        ats = ((:face,1),(:edge,1),CartesianIndex(1,2),CartesianIndices((D,D)),[(:edge,i) for i in 1:D])
         wr = vtkWriter("test_vtk_at_$D";dir="TEST_DIR",attrib=Dict("t"=>tensor,("f$k"=>(lin(at)=>at) for (k,at) in enumerate(ats))...))
         save!(wr, sim); close(wr)
         data = get_cell_data(VTKFile("TEST_DIR/test_vtk_at_$(D)_000000.vti"))
         for k in eachindex(ats)
-            fk = WaterLily.squeeze(get_data_reshaped(data["f$k"]; cell_data=true))
-            @test all(fk[I] ≈ f(loc(0,I,Float32)) for I in inside(sim.flow.p))
+            fk = reshape(get_data(data["f$k"]),:,length(sim.flow.p)) # components × cells
+            @test all(fk[c,LinearIndices(sim.flow.p)[I]] ≈ f(loc(0,I,Float32)) for c in axes(fk,1), I in inside(sim.flow.p))
         end
-        @test get_data(data["t"])[:,1] == Float32[10i+j for i in 1:D for j in 1:D]
+        @test get_data(data["t"])[:,1] == Float32[10i+j for i in 1:D for j in 1:D] # tensors are row-major
         @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>pc=>:middle)), sim)
+        @test_throws DimensionMismatch save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>tensor=>CartesianIndices((D,)))), sim)
 
         # re start the sim from a paraview file
         restart = sphere_sim(;D,mem);
