@@ -1,3 +1,6 @@
+@inline _interp_clamp(x::SVector{D,T}, sz::NTuple{D,Int}) where {D,T} =
+    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2)) for d in 1:D)
+
 """
     interp(x::SVector, arr::AbstractArray)
 
@@ -13,9 +16,6 @@ WaterLily.interp.(x, Ref(p)) # Broadcast
 WaterLily.interp.(x, Ref(u)) # Broadcast (x=[-0.5,2.5] is shifted to [0,2.5] because we are in a vector field)
 ```
 """
-@inline _interp_clamp(x::SVector{D,T}, sz::NTuple{D,Int}) where {D,T} =
-    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2)) for d in 1:D)
-
 function interp(x::SVector{D,T}, varr::AbstractArray{T}) where {D,T}
     # Component i is stored on face i (see `stagger`), so shift the query to it and clamp
     return SVector{D,T}(_interp(_interp_clamp(x .- stagger(i,D,T), size(varr)[1:D]), varr, i) for i in 1:D)
