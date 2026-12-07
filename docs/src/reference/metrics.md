@@ -16,6 +16,8 @@ vector directly.
 Surface integrals over the immersed body, computed from the same kernel moments the solver uses
 to apply the no-slip condition. `pressure_force(sim)` and friends take the force on the whole of
 `sim.body`; pass a flow and a sub-body to get the force on one part of a composite geometry.
+`total_force` and `total_moment` instead sum the momentum the body gives the cells within `sim.ϵ` of
+it, so they include the wall shear that the band integrals of the stress underestimate.
 
 ```@autodocs
 Modules = [WaterLily]
