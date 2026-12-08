@@ -19,8 +19,25 @@ on:
       - 'test/**'
       - 'Project.toml'
 jobs:
+  # Draft PRs skip the tests unless the head commit message contains `[force CI]` (any case).
+  # A pull_request event carries no commit message, so it is read through the API.
+  force:
+    if: github.event.pull_request.draft == true
+    name: Check for [force CI]
+    runs-on: ubuntu-latest
+    outputs:
+      ci: ${{ steps.msg.outputs.ci }}
+    steps:
+      - id: msg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          msg=$(gh api "repos/${{ github.repository }}/commits/$SHA" --jq .commit.message)
+          if grep -qiF '[force ci]' <<< "$msg"; then echo "ci=true" >> "$GITHUB_OUTPUT"; fi
   test:
-    if: github.event.pull_request.draft == false
+    needs: force
+    if: ${{ !cancelled() && (github.event.pull_request.draft == false || needs.force.outputs.ci == 'true') }}
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.backend }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     strategy:
