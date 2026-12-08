@@ -2,8 +2,9 @@
 # array back-end with WATERLILY_BACKENDS (see test/runtests.jl), which installs the GPU package
 # on demand. Metal has no Float64 support, so only the "float32" test set runs on it.
 # Draft pull requests skip them, unless selected by name in the last commit message:
-# `[only cuda]`, `[only amdgpu, metal]` or `[only tests]` for all of them. `[skip metal]`
-# or `[skip tests]` does the opposite.
+# `[only cuda]`, `[only amdgpu, metal]` or `[only tests]` for all of them. `[force CI]`
+# (any case) also runs all of them, as it does the GitHub Actions tests (ci.yml).
+# `[skip metal]` or `[skip tests]` does the opposite.
 # As on GitHub Actions, they also only run when the source, tests or CI files change
 # (`if_changed`). Tag, manual and scheduled builds run them regardless (see hooks/pre-command).
 
@@ -33,7 +34,7 @@ steps:
     if: |
       build.message !~ /\[skip [^\]]*(tests|cuda)/ &&
       (build.message =~ /\[only [^\]]*(tests|cuda)/ ||
-       build.message !~ /\[only / && !build.pull_request.draft)
+       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "cuda"
@@ -56,7 +57,7 @@ steps:
     if: |
       build.message !~ /\[skip [^\]]*(tests|amdgpu)/ &&
       (build.message =~ /\[only [^\]]*(tests|amdgpu)/ ||
-       build.message !~ /\[only / && !build.pull_request.draft)
+       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "amdgpu"
@@ -79,7 +80,7 @@ steps:
     if: |
       build.message !~ /\[skip [^\]]*(tests|metal)/ &&
       (build.message =~ /\[only [^\]]*(tests|metal)/ ||
-       build.message !~ /\[only / && !build.pull_request.draft)
+       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "metal"
