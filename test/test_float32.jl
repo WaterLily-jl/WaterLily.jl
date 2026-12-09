@@ -20,7 +20,7 @@
     for f ∈ arrays
         sim = circle_sim(f); tstep(sim)
         @test eltype(sim.flow.u) == Float32 && eltype(sim.flow.p) == Float32 && eltype(sim.flow.μ₀) == Float32
-        @test sim.flow.it == ref.flow.it && sim.flow.t ≈ ref.flow.t && sim.flow.Δt ≈ ref.flow.Δt
+        @test sim.flow.it == ref.flow.it && WaterLily.time(sim) ≈ WaterLily.time(ref) && sim.flow.Δt ≈ ref.flow.Δt
         @test maximum(abs, Array(sim.flow.u) .- ref.flow.u) < 1f-4
         @test maximum(abs, Array(sim.flow.p) .- ref.flow.p) < 2f-3 # multigrid: converged to solver tolerance only
         @test maximum(abs, Array(sim.flow.μ₀) .- ref.flow.μ₀) < 1f-6
