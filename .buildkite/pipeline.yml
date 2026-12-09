@@ -4,7 +4,8 @@
 # Draft pull requests skip them, unless selected by name in the last commit message:
 # `[only cuda]`, `[only amdgpu, metal]` or `[only tests]` for all of them. `[force CI]`
 # (any case) also runs all of them, as it does the GitHub Actions tests (ci.yml).
-# `[skip metal]` or `[skip tests]` does the opposite.
+# `[skip metal]` or `[skip tests]` does the opposite. hooks/pre-command reads these tags from the
+# commit message (body included) and the PR title, and sets the WATERLILY_* variables the `if`s use.
 # As on GitHub Actions, they also only run when the source, tests or CI files change
 # (`if_changed`). Tag, manual and scheduled builds run them regardless (see hooks/pre-command).
 
@@ -32,9 +33,9 @@ steps:
       queue: "cuda"
     if_changed: [*buildkite_paths, *code_paths, *project_paths, *test_paths]
     if: |
-      build.message !~ /\[skip [^\]]*(tests|cuda)/ &&
-      (build.message =~ /\[only [^\]]*(tests|cuda)/ ||
-       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
+      !${WATERLILY_SKIP_CUDA:-false} &&
+      (${WATERLILY_ONLY_CUDA:-false} ||
+       !${WATERLILY_ONLY_ANY:-false} && (!build.pull_request.draft || ${WATERLILY_FORCE_CI:-false}))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "cuda"
@@ -55,9 +56,9 @@ steps:
       rocmgpu: "*"
     if_changed: [*buildkite_paths, *code_paths, *project_paths, *test_paths]
     if: |
-      build.message !~ /\[skip [^\]]*(tests|amdgpu)/ &&
-      (build.message =~ /\[only [^\]]*(tests|amdgpu)/ ||
-       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
+      !${WATERLILY_SKIP_AMDGPU:-false} &&
+      (${WATERLILY_ONLY_AMDGPU:-false} ||
+       !${WATERLILY_ONLY_ANY:-false} && (!build.pull_request.draft || ${WATERLILY_FORCE_CI:-false}))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "amdgpu"
@@ -78,9 +79,9 @@ steps:
       queue: "metal"
     if_changed: [*buildkite_paths, *code_paths, *project_paths, *test_paths]
     if: |
-      build.message !~ /\[skip [^\]]*(tests|metal)/ &&
-      (build.message =~ /\[only [^\]]*(tests|metal)/ ||
-       build.message !~ /\[only / && (!build.pull_request.draft || build.message =~ /\[force ci\]/i))
+      !${WATERLILY_SKIP_METAL:-false} &&
+      (${WATERLILY_ONLY_METAL:-false} ||
+       !${WATERLILY_ONLY_ANY:-false} && (!build.pull_request.draft || ${WATERLILY_FORCE_CI:-false}))
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "metal"
