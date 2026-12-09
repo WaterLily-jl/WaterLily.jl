@@ -18,8 +18,9 @@ Before editing, check `git status` and keep unrelated work. Do not commit or pus
 | `src/Poisson.jl`, `src/MultiLevelPoisson.jl` | pressure solver: smoothers, `residual!`, `solver!`, geometric multigrid with semi-coarsening |
 | `src/Body.jl`, `src/AutoBody.jl`, `src/RigidMap.jl` | `AbstractBody`, `measure!`, `bbox`, `SetBody`, `NoBody`, `AutoBody`, `RigidMap`, `setmap` |
 | `src/Metrics.jl`, `src/util.jl` | forces, moments, vorticity, `MeanFlow`; `interp`, `spread!` |
+| `src/parallel.jl` | MPI hooks, serial by default: `par_mode`, global reductions, `scalar_halo!`/`velocity_halo!`, `comm!`/`velocity_comm!`, `phys_left`/`phys_right`, `decomposed`, `global_offset`, `@distributed` |
 | `src/les.jl` | explicit LES: `sgs!` and the eddy viscosity models `smagorinsky`, `vreman`, `wale` |
-| `ext/` | package extensions (CUDA, AMDGPU, Plots, Makie, Meshing, WriteVTK, ReadVTK, JLD2) |
+| `ext/` | package extensions (CUDA, AMDGPU, Plots, Makie, Meshing, WriteVTK, ReadVTK, JLD2, MPI, ImplicitGlobalGrid) |
 | `test/` | `runtests.jl` (ParallelTestRunner), one `test_*.jl` per area, shared setups in `helper.jl` |
 | `docs/` | Documenter site rendered by DocumenterVitepress: `make.jl`, the API pages in `src/reference/`, which pull in docstrings by source file through `@autodocs`, and a `Makefile` for a draft live server or a full build |
 
@@ -63,6 +64,16 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
 - `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
+
+## MPI
+
+`src/parallel.jl` declares every hook with a serial method (`_hook(..., ::Serial)`, called through `par_mode[]`); `ext/WaterLilyMPIExt.jl` adds the `::Parallel` methods and never overwrites a method. `test/mpitests.jl` runs the rank-aware unit tests and the serial/parallel parity cases (`julia --project=test test/mpitests.jl`).
+
+- Each rank holds a block of the grid with the same `N+2` layout; a ghost layer at a rank seam holds the neighbour's cells. `BC!` and `exitBC!` write a side only where `phys_left(j)`/`phys_right(j)`, and `comm!(a,perdir)`/`velocity_comm!(u,perdir)` wrap the periodic directions a rank owns in full and exchange the halos of the others. Use them, not a bare `perBC!`, after writing the interior of a field whose ghosts are read.
+- `loc(...)` written in an `@loop` expression is in global coordinates; a function the expression calls gets the rank's `global_offset(Val(D),T)` as an argument and adds it (see `face_momentum` in `src/Metrics.jl`).
+- Hooks dispatch on `par_mode[]` at run time, so they cannot be called inside a kernel: evaluate `boundary_type`, `phys_left`, `decomposed` or `global_offset` outside the `@loop` and pass the value in.
+- Sums, maxima and norms over the domain go through `global_sum`, `global_max`, `global_allreduce`, `global_dot`, ...; loops over a body's `bbox` use `local_bbox(body,R)`, the part of the box in the rank's block.
+- A periodic direction split over ranks takes the one-sided `Neumann()` fluxes of `conv_diff!` at its seams (`boundary_type`), since one ghost layer cannot supply `ϕuP`'s second cell.
 
 ## Pressure solver
 
