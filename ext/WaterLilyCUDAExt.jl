@@ -20,4 +20,6 @@ WaterLily._host_buffers(::CuArray, T, n) = (b = CuVector{T,CUDA.HostMemory}(unde
     WaterLily._no_stream_sync!(a::CuArray) = CUDA.enable_synchronization!(a, false)
 end
 
+WaterLily.kernel_backend(b::CUDABackend,::Type{<:WaterLily.ForwardDiff.Dual}) = WaterLily.setproperties(b,(always_inline=true,))
+
 end # module

@@ -46,6 +46,13 @@ less accurately than inline terms because of the staggered grid.
         @inbounds(u[I+δ(j,I),i]+u[I+δ(j,I)+δ(i,I),i]
                  -u[I-δ(j,I),i]-u[I-δ(j,I)+δ(i,I),i])/4)
 
+"""
+    ∇u(I::CartesianIndex,u)
+
+Velocity gradient tensor `A[i,j] = ∂uᵢ/∂xⱼ` at the center of cell `I`.
+"""
+@inline ∇u(I::CartesianIndex{D},u) where D = SMatrix{D,D}(∂(i,j,I,u) for i ∈ 1:D, j ∈ 1:D)
+
 using LinearAlgebra: eigvals, Hermitian
 """
     λ₂(I::CartesianIndex{3},u)
@@ -55,7 +62,7 @@ See [https://en.wikipedia.org/wiki/Lambda2_method](https://en.wikipedia.org/wiki
 Jeong, J., & Hussain, F., doi:[10.1017/S0022112095000462](https://doi.org/10.1017/S0022112095000462)
 """
 function λ₂(I::CartesianIndex{3},u)
-    J = @SMatrix [∂(i,j,I,u) for i ∈ 1:3, j ∈ 1:3]
+    J = ∇u(I,u)
     S,Ω = (J+J')/2,(J-J')/2
     eigvals(Hermitian(S^2+Ω^2))[2]
 end
@@ -141,33 +148,33 @@ sumdims(df) = global_allreduce(sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 
 Compute the pressure force on an immersed body.
 """
-pressure_force(sim) = pressure_force(sim.flow,sim.body)
-pressure_force(flow,body) = pressure_force(flow.p,flow.f,body,time(flow))
-function pressure_force(p,df,body,t=0)
-    df .= zero(eltype(p))
-    @loop df[I,:] .= p[I]*nds(body,loc(0,I,eltype(p)),t) over I ∈ local_bbox(body,inside(p))
+pressure_force(sim) = pressure_force(sim.flow,sim.body,sim.ϵ)
+pressure_force(flow::AbstractFlow,body,ϵ=1) = pressure_force(flow.p,flow.f,body,time(flow),ϵ)
+function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+    fill!(df,zero(T)); R = local_bbox(body,inside(p)); offset = global_offset(Val(ndims(p)),T)
+    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p),offset) over I ∈ R
     sumdims(df)
 end
+@inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ,R,N,offset) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ,R,N,offset)-μ₀ᵢ(body,I,i,t,ϵ,R,N,offset),D)
+@inline μ₀ᵢ(body,I,i,t,ϵ::T,R,N,offset) where T = # μ₀=1 outside bbox, but domain faces are measured
+    I∈R || I[i]==N[i] ? μ₀(T(sdf(body,loc(i,I,T)+offset,t;fastd²=(1+ϵ)^2)),ϵ) : one(T)
 
 """
     S(I::CartesianIndex,u)
 
 Rate-of-strain tensor.
 """
-@inline S(I::CartesianIndex{D},u) where D = SMatrix{D,D}((∂(i,j,I,u)+∂(j,i,I,u))/2 for i ∈ 1:D, j ∈ 1:D)
-@inline Snds(I::CartesianIndex{D},u,body,t,offset=zero(SVector{D,eltype(u)})) where D = (n = nds(body,loc(0,I,eltype(u))+offset,t); iszero(n) ? n : S(I,u)*n)
+@inline S(I::CartesianIndex,u) = (A = ∇u(I,u); (A+A')/2)
 
 """
     viscous_force(sim)
 
-Compute the viscous force on an immersed body.
+Deprecated: Computes `total_force - pressure_force`. Call them separately instead.
 """
-viscous_force(sim) = viscous_force(sim.flow,sim.body)
-viscous_force(flow,body) = viscous_force(flow.u,flow.ν,flow.f,body,time(flow))
-function viscous_force(u,ν,df,body,t=0)
-    df .= zero(eltype(u)); offset = global_offset(Val(ndims(u)-1),eltype(u))
-    @loop df[I,:] .= -2ν*Snds(I,u,body,t,offset) over I ∈ local_bbox(body,inside_u(u))
-    sumdims(df)
+viscous_force(sim) = viscous_force(sim.flow,sim.body,sim.ϵ)
+function viscous_force(flow,body,ϵ=1)
+    Base.depwarn("`viscous_force = total_force - pressure_force`. Call them seperately instead.",:viscous_force)
+    total_force(flow,body,ϵ)-pressure_force(flow,body,ϵ)
 end
 
 """
@@ -176,20 +183,45 @@ end
 Total stress tensor (pressure and viscous) acting on the body surface, so that `τ⋅nds` is the force density.
 """
 @inline τ(I::CartesianIndex{D},p,u,ν) where D = (s = S(I,u); p[I]*one(s)-2ν*s)
-@inline τnds(I::CartesianIndex{D},p,u,ν,body,t,offset=zero(SVector{D,eltype(p)})) where D = (n = nds(body,loc(0,I,eltype(p))+offset,t); iszero(n) ? n : τ(I,p,u,ν)*n)
 
 """
     total_force(sim)
 
-Compute the total force on an immersed body.
+Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
 """
-total_force(sim) = total_force(sim.flow,sim.body)
-total_force(flow,body) = total_force(flow.p,flow.u,flow.ν,flow.f,body,time(flow))
-function total_force(p,u,ν,df,body,t=0)
-    df .= zero(eltype(p)); offset = global_offset(Val(ndims(p)),eltype(p))
-    @loop df[I,:] .= τnds(I,p,u,ν,body,t,offset) over I ∈ local_bbox(body,inside(p))
-    sumdims(df)
+total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ)
+total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)))
+function body_momentum!(a,body,ϵ,x₀=nothing)
+    T,N,R = eltype(a.p),size(a.p),local_bbox(body,inside(a.p))
+    ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
+    moving = Val(any(!iszero,a.V)); offset = global_offset(Val(length(N)),T)
+    per = ntuple(j->boundary_type(j,a.perdir) isa Periodic,length(N)) # outside the kernel: under MPI it asks the rank layout
+    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,per,N,Δt,g,body,ϵ,t,moving,offset),offset) over I ∈ R
+    R
 end
+lever!(f,R,x₀) = (offset = global_offset(Val(ndims(f)-1),eltype(f)); @loop f[I,:] .= lever(I,x₀,faces(f,I),offset) over I ∈ R)
+@inline faces(f,I::CartesianIndex{D}) where D = fSV(i->f[I,i],D)
+@inline lever(I::CartesianIndex,::Nothing,m,offset) = m
+@inline lever(I::CartesianIndex{D},x₀,m,offset) where D = sum(ntuple(i->cross(loc(i,I,eltype(m))+offset-x₀,fSV(j->ifelse(j==i,m[i],zero(eltype(m))),D)),D))
+boxed(f,R) = @view f[R.indices...,:]
+@inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
+@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,per,N,Δt,g,body,ϵ,t,moving,offset)
+    (I,i),x = splitn(Ii),loc(Ii,eltype(p))+offset
+    (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
+    r = sum(ntuple(j->(bc = per[j] ? Periodic() : Neumann(); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
+    r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
+end
+@inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
+@inline function fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{true}) where T
+    d≤-ϵ && return zero(T)
+    i,m,Vₜ,d² = last(Ii),μ₀[Ii],V[Ii],(2+ϵ)^2
+    if abs(WaterLily.μ₀(d,ϵ)-m)>√eps(m) # μ₀ and V measured at another time
+        d,_,v = measure(body,x,t;fastd²=d²); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
+    end
+    T((u[Ii]-u⁰[Ii]-(1-m)*(Vₜ-measure(body,x,t-Δt;fastd²=d²)[3][i]))/Δt)
+end
+gᵢ(::Nothing,i,x,t) = zero(eltype(x))
+gᵢ(g,i,x,t) = g(i,x,t)
 
 using LinearAlgebra: cross
 """
@@ -198,57 +230,43 @@ using LinearAlgebra: cross
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
 """
-pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body)
-pressure_moment(x₀,flow,body) = pressure_moment(x₀,flow.p,flow.f,body,time(flow))
-function pressure_moment(x₀,p,df,body,t=0)
-    df .= zero(eltype(p)); x₀ = eltype(p).(x₀)
-    @loop df[I,:] .= p[I]*cross(loc(0,I,eltype(p))-x₀,nds(body,loc(0,I,eltype(p)),t)) over I ∈ local_bbox(body,inside(p))
+pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,sim.ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,time(flow),ϵ)
+function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+    fill!(df,zero(T)); x₀ = T.(x₀); R = local_bbox(body,inside(p)); offset = global_offset(Val(ndims(p)),T)
+    @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p),offset)) over I ∈ R
     sumdims(df)
 end
 
 """
     viscous_moment(x₀,sim)
 
-Computes the viscous moment on an immersed body relative to point x₀.
-`x₀` is converted to the element type of the velocity field.
+Deprecated: `viscous_moment = total_moment - pressure_moment`. Call them seperately instead.
 """
-viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body)
-viscous_moment(x₀,flow,body) = viscous_moment(x₀,flow.u,flow.ν,flow.f,body,time(flow))
-function viscous_moment(x₀,u,ν,df,body,t=0)
-    df .= zero(eltype(u)); x₀ = eltype(u).(x₀); offset = global_offset(Val(ndims(u)-1),eltype(u))
-    @loop df[I,:] .= -2ν*cross(loc(0,I,eltype(u))-x₀,Snds(I,u,body,t,offset)) over I ∈ local_bbox(body,inside_u(u))
-    sumdims(df)
+viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,sim.ϵ)
+function viscous_moment(x₀,flow,body,ϵ=1)
+    Base.depwarn("`viscous_moment = total_moment - pressure_moment`. Call them seperately instead.",:viscous_moment)
+    total_moment(x₀,flow,body,ϵ)-pressure_moment(x₀,flow,body,ϵ)
 end
 
 """
     total_moment(x₀,sim)
 
-Computes the total (pressure + viscous) moment on an immersed body relative to point x₀.
+Compute the total moment on an immersed body relative to point x₀.
 """
-total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body)
-total_moment(x₀,flow,body) = total_moment(x₀,flow.p,flow.u,flow.ν,flow.f,body,time(flow))
-function total_moment(x₀,p,u,ν,df,body,t=0)
-    df .= zero(eltype(p)); x₀ = eltype(p).(x₀); offset = global_offset(Val(ndims(p)),eltype(p))
-    @loop df[I,:] .= cross(loc(0,I,eltype(p))-x₀,τnds(I,p,u,ν,body,t,offset)) over I ∈ local_bbox(body,inside(p))
-    sumdims(df)
-end
+total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,sim.ϵ)
+total_moment(x₀,flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ,eltype(flow.p).(x₀))))
 
 """
     total_force_and_moment(x₀,sim)
 
-Computes the total force and the total moment relative to point x₀ in a single pass over the body.
-The moment is accumulated in `flow.u⁰`, which is free between time steps.
+Compute the total force and the total moment relative to point x₀.
 """
-total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body)
-total_force_and_moment(x₀,flow,body) = total_force_and_moment(x₀,flow.p,flow.u,flow.ν,flow.f,flow.u⁰,body,time(flow))
-function total_force_and_moment(x₀,p,u,ν,df,dm,body,t=0)
-    df .= zero(eltype(p)); dm .= zero(eltype(p)); x₀ = eltype(p).(x₀); offset = global_offset(Val(ndims(p)),eltype(p))
-    @loop force_moment!(df,dm,I,p,u,ν,x₀,body,t,offset) over I ∈ local_bbox(body,inside(p))
-    sumdims(df), sumdims(dm)
-end
-@inline function force_moment!(df,dm,I,p,u,ν,x₀,body,t,offset)
-    F = τnds(I,p,u,ν,body,t,offset)
-    df[I,:] .= F; dm[I,:] .= cross(loc(0,I,eltype(p))+offset-x₀,F)
+total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,sim.ϵ)
+function total_force_and_moment(x₀,flow,body,ϵ=1)
+    R = body_momentum!(flow,body,ϵ); F = -sumdims(boxed(flow.f,R))
+    lever!(flow.f,R,eltype(flow.p).(x₀))
+    F,-sumdims(boxed(flow.f,R))
 end
 
 """

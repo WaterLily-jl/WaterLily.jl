@@ -17,7 +17,8 @@ Before editing, check `git status` and keep unrelated work. Do not commit or pus
 | `src/Flow.jl` | `Flow`, `mom_step!` and its phases, `conv_diff!`, `BDIM!`, `CFL`, convection schemes, `accelerate!`, `udf!` |
 | `src/Poisson.jl`, `src/MultiLevelPoisson.jl` | pressure solver: smoothers, `residual!`, `solver!`, geometric multigrid with semi-coarsening |
 | `src/Body.jl`, `src/AutoBody.jl`, `src/RigidMap.jl` | `AbstractBody`, `measure!`, `bbox`, `SetBody`, `NoBody`, `AutoBody`, `RigidMap`, `setmap` |
-| `src/Metrics.jl`, `src/util.jl` | forces, moments, vorticity, `MeanFlow`; `interp`, `sgs!`, `spread!` |
+| `src/Metrics.jl`, `src/util.jl` | forces, moments, vorticity, `MeanFlow`; `interp`, `spread!` |
+| `src/les.jl` | explicit LES: `sgs!` and the eddy viscosity models `smagorinsky`, `vreman`, `wale` |
 | `ext/` | package extensions (CUDA, AMDGPU, Plots, Makie, Meshing, WriteVTK, ReadVTK, JLD2) |
 | `test/` | `runtests.jl` (ParallelTestRunner), one `test_*.jl` per area, shared setups in `helper.jl` |
 | `docs/` | Documenter site rendered by DocumenterVitepress: `make.jl`, the API pages in `src/reference/`, which pull in docstrings by source file through `@autodocs`, and a `Makefile` for a draft live server or a full build |
@@ -43,6 +44,7 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - Derivatives inside the solver use WaterLily's `gradient`, `jacobian` and `derivative` (`src/core.jl`) with `SVector` inputs, not raw ForwardDiff: they are safe in GPU kernels and when nested.
 - With KernelAbstractions 0.10 the CPU backend is PoCL, which compiles kernels as a GPU does, so everything called inside a kernel (`u0`, `uBC`, body `sdf` and `map`) must be GPU-compatible on the CPU too: isbits captures, no allocation. Allocate fields with `zeros_on(backend,T,dims)` and `ones_on`, which fall back to `Base.zeros` under `"SIMD"`.
 - CUDA.jl 6.5 also exports `update!`: with `using WaterLily, CUDA`, write `WaterLily.update!`.
+- `@loop` launches its kernel on `kernel_backend(get_backend(a),eltype(a))` (`src/core.jl`), a hook for GPU extensions. The CUDA extension uses it to compile kernels over `ForwardDiff.Dual`s with `always_inline`: `@fastmath` sends `Dual` arithmetic through Base fallbacks that Julia stops inlining beyond 5 partials.
 
 ## The time step
 
@@ -58,8 +60,8 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - `mom_step!(a,b;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
 - Domain BCs are applied only inside `mom_project!`. Code that runs between `BDIM!` and the projection (a `udf`, an override) must not read the ghosts of `u`.
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
-- The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side.
-- `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` is free between steps (`total_force_and_moment` uses it).
+- The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
+- `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
 
 ## Pressure solver
@@ -91,7 +93,7 @@ WATERLILY_BACKENDS=cpu,cuda julia --project -e 'using Pkg; Pkg.test(test_args=["
 
 ## Performance
 
-Every contribution comes with benchmark results (see the README): run [WaterLily-Benchmarks](https://github.com/WaterLily-jl/WaterLily-Benchmarks) against master, or ask a maintainer to comment `/benchmark` on the PR (`.github/workflows/benchmark.yml`). Run benchmarks one at a time on an otherwise idle machine; compare means as well as medians.
+Every contribution comes with benchmark results (see the README): run [WaterLily-Benchmarks](https://github.com/WaterLily-jl/WaterLily-Benchmarks) against main, or ask a maintainer to comment `/benchmark` on the PR (`.github/workflows/benchmark.yml`). Run benchmarks one at a time on an otherwise idle machine; compare means as well as medians.
 
 ## Code style
 

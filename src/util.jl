@@ -33,39 +33,6 @@ function _interp(x::SVector{D,T}, arr::AbstractArray{T}, c...) where {D,T}
     end)
 end
 
-"""
-    sgs!(flow, u, t; νₜ, S, Cs, Δ)
-
-Implements a user-defined function `udf` to model subgrid-scale LES stresses based on the Boussinesq approximation
-    τᵃᵢⱼ = τʳᵢⱼ - (1/3)τʳₖₖδᵢⱼ = -2νₜS̅ᵢⱼ
-where
-            ▁▁▁▁
-    τʳᵢⱼ =  uᵢuⱼ - u̅ᵢu̅ⱼ
-
-and we add -∂ⱼ(τᵃᵢⱼ) to the RHS as a body force (the isotropic part of the tensor is automatically modelled by the pressure gradient term).
-Users need to define the turbulent viscosity function `νₜ` and pass it as a keyword argument to this function together with rate-of-strain
-tensor array buffer `S`, Smagorinsky constant `Cs`, and filter width `Δ`.
-For example, the standard Smagorinsky–Lilly model for the sub-grid scale stresses is
-
-    νₜ = (CₛΔ)²|S̅ᵢⱼ|=(CₛΔ)²√(2S̅ᵢⱼS̅ᵢⱼ)
-
-It can be implemented as
-    `smagorinsky(I::CartesianIndex{m} where m; S, Cs, Δ) = @views (Cs*Δ)^2*sqrt(dot(S[I,:,:],S[I,:,:]))`
-and passed into `sim_step!` as a keyword argument together with the varibles than the function needs (`S`, `Cs`, and `Δ`):
-    `sim_step!(sim, ...; udf=sgs, νₜ=smagorinsky, S, Cs, Δ)`
-"""
-function sgs!(flow, u, t; νₜ, S, Cs, Δ)
-    N,n = size_u(u)
-    @loop S[I,:,:] .= WaterLily.S(I,u) over I ∈ inside(flow.σ)
-    for i ∈ 1:n, j ∈ 1:n
-        WaterLily.@loop (
-            flow.σ[I] = -νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
-            flow.f[I,i] += flow.σ[I];
-        ) over I ∈ inside_u(N,j)
-        WaterLily.@loop flow.f[I-δ(j,I),i] -= flow.σ[I] over I ∈ WaterLily.inside_u(N,j)
-    end
-end
-
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
 
 """

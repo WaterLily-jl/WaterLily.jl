@@ -36,6 +36,9 @@ export MeanFlow,update!,uu!,uu
 
 include("util.jl")
 
+include("les.jl")
+export sgs!,smagorinsky,vreman,wale
+
 include("RigidMap.jl")
 export RigidMap,setmap
 

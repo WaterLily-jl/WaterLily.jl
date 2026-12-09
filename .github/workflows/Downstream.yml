@@ -4,6 +4,7 @@ name: Downstream
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/Downstream.yml'
       - 'ext/**'
@@ -11,7 +12,7 @@ on:
       - 'Project.toml'
   push:
     branches:
-      - master
+      - main
     paths:
       - '.github/workflows/Downstream.yml'
       - 'ext/**'

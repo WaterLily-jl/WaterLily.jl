@@ -1,8 +1,20 @@
 # WaterLily.jl release notes
 
-## Unreleased
+## v1.13
 
-- **Repository tooling** ([#372](https://github.com/WaterLily-jl/WaterLily.jl/pull/372)): a Lint workflow runs pre-commit checks and a link checker, a Downstream workflow runs the tests of LilyPad, BiotSavartBCs, WaterLilyNarrowBand, ParametricBodies and WaterLilyMeshBodies on PRs that change the source, and a review checklist is posted on new PRs. New `AGENTS.md` (instructions for AI coding agents), `AUTHORS.md`, `CITATION.cff` and `.github/CONTRIBUTING.md` with a policy for LLM-assisted contributions. The test dependencies moved to `test/Project.toml`, so `julia --project=test` gives the test environment.
+- **Momentum-balance forces**: `total_force` and `total_moment` now sum the momentum the body gives the control volume within `sim.ϵ` of the body. This greatly improves the viscous force accounting and ensures consistent solving and measurement of the flow.
+- **Closed pressure integrals**: `pressure_force` and `pressure_moment` now sum the pressure term `μ₀∇p` over the faces, so a uniform pressure gives exactly zero (#369).
+- **Viscous integrals**: Deprecation warning for `viscous_force` and `viscous_moment` since they are now defined as the difference of `total` and `pressure`, which should be called seprately instead.
+
+## v1.12
+
+- **Breaking:** `δv(L,I)` replaces `δv(D,I)` and `diagonal`, so a domain face zeroed by `BC!` no longer counts as solid where a body crosses it; the projection source is `project_source(I,u,V,L)` ([#395](https://github.com/WaterLily-jl/WaterLily.jl/pull/395)). BiotSavartBCs needs [#41](https://github.com/WaterLily-jl/BiotSavartBCs.jl/pull/41).
+- **Load a saved flow onto a new grid**: `load!(sim; scale)` interpolates a JLD2-saved flow or `MeanFlow` onto `scale`× the resolution and/or a larger domain, preserving `sim_time`.
+- **Repository tooling** ([#372](https://github.com/WaterLily-jl/WaterLily.jl/pull/372)): a Lint workflow runs pre-commit checks and a link checker, a Downstream workflow runs the tests of LilyPad, BiotSavartBCs, WaterLilyNarrowBand, ParametricBodies and WaterLilyMeshBodies on PRs that change the source. New `AGENTS.md` (instructions for AI coding agents), `AUTHORS.md`, `CITATION.cff` and `.github/CONTRIBUTING.md` with a policy for LLM-assisted contributions. The test dependencies moved to `test/Project.toml`, so `julia --project=test` gives the test environment.
+- **Default branch renamed to `main`**: GitHub redirects links to `master` and moved the open PRs. Update a local clone with `git branch -m master main && git fetch origin && git branch -u origin/main main && git remote set-head origin -a`.
+- **Faster forward-mode AD on CUDA** ([#408](https://github.com/WaterLily-jl/WaterLily.jl/pull/408)): kernels over `ForwardDiff.Dual`s are compiled fully inlined, through the new `@loop` hook `WaterLily.kernel_backend(backend,T)`, since Julia stops inlining `@fastmath` `Dual` arithmetic beyond 5 partials. A step is about 30 % shorter from 6 partials on and 6 to 13 % shorter below (TGV 128³, laptop GPU).
+- **LES models** ([#418](https://github.com/WaterLily-jl/WaterLily.jl/pull/418), **breaking** for `sgs!` users): `sgs!` and the eddy viscosity models `smagorinsky`, `vreman` and `wale` are exported, e.g. `sim_step!(sim; udf=sgs!, νₜ=wale)`, with optional keywords `C` and `Δ` (filter width in cells, default 1). A model is now `νₜ(I,u;Δ,kwargs...)` and builds the velocity gradient in the kernel, so the `S` buffer and the `S` and `Cs` keywords are gone: rewrite a `νₜ(I;S,Cs,Δ)` model or use `smagorinsky` (`Cs` is now `C`). `mom_step!` no longer allocates with a `udf`.
+- **`sgs!` fixes** ([#416](https://github.com/WaterLily-jl/WaterLily.jl/pull/416)): the SGS flux is now the full `2νₜS̅ᵢⱼ` (the transpose part was missing) and includes the domain boundaries (the seam of a periodic direction and the last cell of a non-periodic one were left out). `νₜ` is interpolated to each flux, which makes the term second-order accurate, and a call is 2 to 4 times faster. Results of runs that use `sgs!` change.
 
 ## v1.11
 

@@ -302,7 +302,7 @@ elseif ROLE == "unit"
                 @test a.flow.μ₀ == b.flow.μ₀ && a.flow.μ₁ == b.flow.μ₁ && a.flow.V == b.flow.V
                 @test a.flow.p == b.flow.p && a.flow.u == b.flow.u
                 @test WaterLily.total_force(a) == WaterLily.total_force(b)
-                @test WaterLily.viscous_force(a) == WaterLily.viscous_force(b)
+                @test WaterLily.pressure_force(a) == WaterLily.pressure_force(b)
                 @test WaterLily.pressure_moment(c, a) == WaterLily.pressure_moment(c, b)
             end
         end

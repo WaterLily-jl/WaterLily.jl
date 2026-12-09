@@ -1,9 +1,9 @@
 @inline ∂(a,I::CartesianIndex{d},f::AbstractArray{T,d}) where {T,d} = @inbounds f[I]-f[I-δ(a,I)]
 @inline ∂(a,I::CartesianIndex{m},u::AbstractArray{T,n}) where {T,n,m} = @inbounds u[I+δ(a,I),a]-u[I,a]
 @inline ϕ(a,I,f) = @inbounds (f[I]+f[I-δ(a,I)])/2
-@fastmath quick(u,c,d) = median((5c+2d-u)/6,c,median(10c-9u,c,d))
-@fastmath vanLeer(u,c,d) = (c≤min(u,d) || c≥max(u,d)) ? c : c+(d-c)*(c-u)/(d-u)
-@fastmath cds(u,c,d) = (c+d)/2
+@fastmath @inline quick(u,c,d) = median((5c+2d-u)/6,c,median(10c-9u,c,d))
+@fastmath @inline vanLeer(u,c,d) = (c≤min(u,d) || c≥max(u,d)) ? c : c+(d-c)*(c-u)/(d-u)
+@fastmath @inline cds(u,c,d) = (c+d)/2
 
 @inline ϕu(a,I,f,u,λ) = (p = u>0; @inbounds u*λ(ifelse(p,f[I-2δ(a,I)],f[I+δ(a,I)]),ifelse(p,f[I-δ(a,I)],f[I]),ifelse(p,f[I],f[I-δ(a,I)])))
 @inline ϕuP(a,Ip,I,f,u,λ) = (p = u>0; @inbounds u*λ(ifelse(p,f[Ip],f[I+δ(a,I)]),ifelse(p,f[I-δ(a,I)],f[I]),ifelse(p,f[I],f[I-δ(a,I)])))
@@ -24,7 +24,7 @@ end
     end
     return s/2
 end
-@fastmath median(a,b,c) = max(min(a,b),min(max(a,b),c))
+@fastmath @inline median(a,b,c) = max(min(a,b),min(max(a,b),c))
 
 """
     conv_diff!(r,u,Φ,λ;ν=0.1,perdir=())
@@ -47,12 +47,15 @@ function conv_diff!(r,u,Φ,λ::F;ν=0.1,perdir=()) where {F}
     N,n = size_u(u)
     for j ∈ 1:n
         for i ∈ 1:n # inner cells
-            @loop (Φ[I] = ϕu(j,CI(I,i),u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,CI(I,i),u);
-                   r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
+            @loop (Φ[I] = flux(j,CI(I,i),u,ν,λ); r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
             @loop r[I-δ(j,I),i] -= Φ[I] over I ∈ inside_u(N,j)
         end
         boundaries!(r,u,ν,j,N,λ,boundary_type(j,perdir))
     end
+end
+@fastmath @inline function flux(j,Ii,u,ν,λ,c=ϕu,Ip...)
+    I,i = Base.front(Ii),last(Ii)
+    c(j,Ip...,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
 end
 
 # Boundary types of the fluxes on the domain faces normal to `j`
@@ -66,17 +69,15 @@ function boundaries!(r,u,ν,j,N,λ,bc)
     Nj = N[j]
     @loop boundary!(r,Ii,u,ν,j,Nj,λ,bc) over Ii ∈ face(R,j)
 end
-# Neumann BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Neumann)
-    I,i,IN = Base.front(Ii),last(Ii),CIj(j,Ii,N)
-    @inbounds r[Ii] += ϕuL(j,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[CIj(j,Ii,N-1)] -= ϕuR(j,IN,u,ϕ(i,CI(Base.front(IN),j),u),λ) - ν*∂(j,IN,u)
+@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,bc)
+    @inbounds r[Ii] += face_flux(j,Ii,u,ν,λ,N,bc)
+    @inbounds r[CIj(j,Ii,N-1)] -= face_flux(j,CIj(j,Ii,N),u,ν,λ,N,bc)
 end
-# Periodic BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Periodic)
-    I,i = Base.front(Ii),last(Ii)
-    Φ = ϕuP(j,CIj(j,Ii,N-2),Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[Ii] += Φ; @inbounds r[CIj(j,Ii,N-1)] -= Φ
+# The flux through face `j` of `Ii` that `conv_diff!` uses, with the domain forms on faces 2 and N
+@inline face_flux(j,Ii,u,ν,λ,N,::Neumann) = Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuL) : Ii[j]==N ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
+@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic)
+    Ii = Ii[j]==N ? CIj(j,Ii,2) : Ii
+    Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2)) : flux(j,Ii,u,ν,λ)
 end
 
 """
@@ -84,11 +85,13 @@ end
 
 Accounts for applied and reference-frame acceleration using `rᵢ += g(i,x,t)+dU(i,x,t)/dt`
 """
-accelerate!(r,t,::Nothing,::Union{Nothing,Tuple}) = nothing
+accelerate!(r,t,g,U) = accelerate!(r,t,acceleration(g,U))
+accelerate!(r,t,::Nothing) = nothing
 accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Ii),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
-accelerate!(r,t,g::Function,::Union{Nothing,Tuple}) = accelerate!(r,t,g)
-accelerate!(r,t,::Nothing,U::Function) = accelerate!(r,t,(i,x,t)->derivative(τ->U(i,x,τ),t))
-accelerate!(r,t,g::Function,U::Function) = accelerate!(r,t,(i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t))
+acceleration(::Nothing,::Union{Nothing,Tuple}) = nothing
+acceleration(g::Function,::Union{Nothing,Tuple}) = g
+acceleration(::Nothing,U::Function) = (i,x,t)->derivative(τ->U(i,x,τ),t)
+acceleration(g::Function,U::Function) = (i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t)
 
 """
     apply!(f, c)
@@ -179,7 +182,7 @@ Integrate the `Flow` one time step using the [Boundary Data Immersion Method](ht
 and the `AbstractPoisson` pressure solver to project the velocity onto an incompressible flow.
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
 """
-@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,poisson_kwargs=(;),kwargs...)
+@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf::F=nothing,poisson_kwargs=(;),kwargs...) where F
     copyto!(a.u⁰,a.u); fill!(a.u,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
     # predictor u → u'
     @log "p"
@@ -243,11 +246,10 @@ Code that writes `flow.p` between steps must refresh its ghosts (`comm!(flow.p, 
 """
 function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; kwargs...)
     dt = a.Δt[end]/w; b.x .*= dt                    # initial pressure solution
-    Dp = diagonal(b)                                # Poisson matrix diagonal
     BC!(a.u,a.uBC,a.exitBC,a.perdir,t;comm=false)   # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,a.Δt[end];comm=false) # convective exit, predictor (w=1) only
     velocity_comm!(a.u,a.perdir,inside(b.z)) do R   # one halo for both, while the divergence runs
-        @loop b.z[I] = div(I,a.u)-δv(Dp,I)*div(I,a.V) over I ∈ R # flow divergence, not BDIM-ϵ stretching
+        @loop b.z[I] = project_source(I,a.u,a.V,b.L) over I ∈ R
     end
     solver!(b; synced=true, kwargs...) do R  # apply solution while the pressure halo travels
         for i ∈ 1:ndims(a.p)
