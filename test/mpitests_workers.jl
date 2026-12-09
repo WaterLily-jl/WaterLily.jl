@@ -142,6 +142,7 @@ elseif ROLE == "parity_parallel_chan"
 elseif ROLE == "unit"
     using MPI
     using ForwardDiff
+    using JLD2
     using ForwardDiff: Dual, Partials, value, partials
 
     local_dims, me, comm = init_waterlily_mpi((64, 32))
@@ -429,6 +430,30 @@ elseif ROLE == "unit"
                 WaterLily.global_max(maximum(abs(a.f[I,i]-exact(i,loc(i,I,Float64)+off,k)) for I ∈ inside(a.p), i ∈ 1:2))/k^2
             end
             @test err[2] < 0.01 && 3.5 < err[1]/err[2] < 4.5
+        end
+
+        @testset "load!(; scale): each rank regrids its block from its own file" begin
+            lin(x, c) = 1 + x[1] + 2x[2] + 10c   # linear in global coordinates: interpolated exactly
+            dir, m = mkpath(joinpath(OUTDIR, "regrid_$(HALO)")), (32, 16)
+            function fill_lin!(flow, off)
+                p, u = flow.p, flow.u
+                for I in CartesianIndices(p)
+                    p[I] = lin(loc(0,I,T)+off, 0)
+                    for i in 1:2; u[I,i] = lin(loc(i,I,T)+off, i); end
+                end
+            end
+            sim1 = @distributed Simulation(m, (1,0), 4; T)
+            fill_lin!(sim1.flow, global_offset(Val(2), T))
+            save!("rank$(mpi_rank()).jld2", sim1; dir)
+            sim2 = @distributed Simulation(2 .* m, (1,0), 8; T)
+            load!(sim2; fname="rank$(mpi_rank()).jld2", dir, scale=2)
+            off, p, u = global_offset(Val(2), T), sim2.flow.p, sim2.flow.u
+            within(x) = all(0 .< x .< 2 .* m)       # the seam ghosts too, not those past the domain
+            @test all(p[I] ≈ lin((loc(0,I,T)+off)/2, 0) for I in CartesianIndices(p) if within(loc(0,I,T)+off))
+            @test all(u[I,i] ≈ lin((loc(i,I,T)+off)/2, i) for I in CartesianIndices(p), i in 1:2 if within(loc(i,I,T)+off))
+            @test sim2.flow.Δt[end] == WaterLily.CFL(sim2.flow)
+            sim3 = @distributed Simulation(2 .* m .+ (16, 8), (1,0), 8; T) # a larger domain moves the blocks
+            @test_throws ErrorException load!(sim3; fname="rank$(mpi_rank()).jld2", dir, scale=2)
         end
     end
 

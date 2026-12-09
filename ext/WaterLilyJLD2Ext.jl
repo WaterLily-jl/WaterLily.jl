@@ -35,6 +35,8 @@ save!(fname, meanflow::MeanFlow; dir="./") = jldsave(
 
 Load pressure, velocity, and time steps arrays from a JLD2-formatted binary file, interpolated
 onto `flow`'s grid when its resolution is `scale` times the stored one or its domain is larger.
+Under MPI each rank loads the file it saved and regrids its own block, so the rank layout must be the stored one
+and the domain cannot grow.
 """
 function load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1, kwargs...)
     jldopen(joinpath(dir, fname)) do obj
@@ -43,6 +45,7 @@ function load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1, kw
         regrid!(flow.p, p, sz, scale)
         WaterLily.comm!(flow.p, flow.perdir)  # the next pressure solve starts from these ghosts
         regrid!(flow.u, obj["u"], sz, scale)
+        WaterLily.velocity_halo!(flow.u)
         empty!(flow.Δt)
         push!(flow.Δt, (scale .* obj["Δt"][1:end-1])..., CFL(flow))
     end
@@ -68,7 +71,11 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
     end
     meanflow
 end
-check_sizes(a, b, s) = s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
+function check_sizes(a, b, s)
+    WaterLily.mpi_nprocs() > 1 && any(a .- 2 .!= s .* (b .- 2)) &&
+        error("Under MPI a rank regrids its own block: its size $(a .- 2) must be `scale` times the saved $(b .- 2).")
+    s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
+end
 
 function regrid!(a, b, sz, scale)
     size(a) == size(b) && scale == 1 && return copyto!(a, b)
