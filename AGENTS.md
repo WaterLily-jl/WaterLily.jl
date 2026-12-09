@@ -17,7 +17,8 @@ Before editing, check `git status` and keep unrelated work. Do not commit or pus
 | `src/Flow.jl` | `Flow`, `mom_step!` and its phases, `conv_diff!`, `BDIM!`, `CFL`, convection schemes, `accelerate!`, `udf!` |
 | `src/Poisson.jl`, `src/MultiLevelPoisson.jl` | pressure solver: smoothers, `residual!`, `solver!`, geometric multigrid with semi-coarsening |
 | `src/Body.jl`, `src/AutoBody.jl`, `src/RigidMap.jl` | `AbstractBody`, `measure!`, `bbox`, `SetBody`, `NoBody`, `AutoBody`, `RigidMap`, `setmap` |
-| `src/Metrics.jl`, `src/util.jl` | forces, moments, vorticity, `MeanFlow`; `interp`, `sgs!`, `spread!` |
+| `src/Metrics.jl`, `src/util.jl` | forces, moments, vorticity, `MeanFlow`; `interp`, `spread!` |
+| `src/les.jl` | explicit LES: `sgs!` and the eddy viscosity models `smagorinsky`, `vreman`, `wale` |
 | `ext/` | package extensions (CUDA, AMDGPU, Plots, Makie, Meshing, WriteVTK, ReadVTK, JLD2) |
 | `test/` | `runtests.jl` (ParallelTestRunner), one `test_*.jl` per area, shared setups in `helper.jl` |
 | `docs/` | Documenter site rendered by DocumenterVitepress: `make.jl`, the API pages in `src/reference/`, which pull in docstrings by source file through `@autodocs`, and a `Makefile` for a draft live server or a full build |
