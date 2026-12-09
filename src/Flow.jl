@@ -131,11 +131,6 @@ Flow solves the unsteady incompressible [Navier-Stokes equations](https://en.wik
 Solid boundaries are modelled using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/).
 The primary variables are the scalar pressure `p` (an array of dimension `D`)
 and the velocity vector field `u` (an array of dimension `D+1`).
-The time is kept in the scalars `t` (current time), `it` (number of time steps taken),
-`Δt` (size of the next time step) and `Δt⁰` (size of the last time step), which `mom_step!` updates;
-they are the only fields that can be reassigned, all others are `const`.
-`t` is accumulated in `Tt = promote_type(Float64,T)` (`Float64` for `T=Float32`, a `Float64`-valued
-`Dual` for a `Dual` `T`), and `time(flow)` converts it back to `T` for the kernels.
 """
 mutable struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{T}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}, Tt} <: AbstractFlow{D,T}
     # Fluid fields

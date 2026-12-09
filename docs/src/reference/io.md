@@ -13,9 +13,7 @@ corresponding package is loaded.
   `load!`, for restarting from a written collection.
 - **Checkpoints** (`using JLD2`): `save!` and `load!` on a `Flow` or a `MeanFlow` write and read
   the raw arrays, which is the cheaper way to restart a run that you do not need to visualise.
-  A `Flow` checkpoint holds `p`, `u`, the time `t` and the number of steps `it`. Files saved
-  before v1.13 hold a `Δt` history instead and do not load: convert them with the earlier
-  WaterLily version (see `NEWS.md`).
+  A `Flow` checkpoint holds `p`, `u`, the time `t` and the number of steps `it`.
 
 ## ParaView output
 
