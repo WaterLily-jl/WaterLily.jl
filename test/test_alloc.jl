@@ -28,6 +28,8 @@ end
     sim_cds = Sim(Float32(π/36); λ=cds) # convective scheme selected at construction; mom_step! must still specialize
     sim_step!(sim_cds)
     noalloc("mom_step! (λ=cds)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois) samples=100)
+    # explicit LES: the SGS model is a `udf` selected by keyword
+    noalloc("mom_step! (sgs!, νₜ=vreman)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois; udf=sgs!, νₜ=vreman) samples=100)
 
     sim = Sim(Float32(π/36); perdir=(2,)) # periodic conv_diff! fluxes must not allocate either
     sim_step!(sim)
