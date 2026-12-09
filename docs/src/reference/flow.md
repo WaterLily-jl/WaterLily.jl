@@ -6,7 +6,8 @@ CurrentModule = WaterLily
 
 A [`Flow`](@ref) holds the primary variables (the face-centred velocity `u` and the
 cell-centred pressure `p`) along with the immersion kernel moments measured from the
-[body](bodies.md) and the time-step history `Δt`.
+[body](bodies.md), and the time: the current time `t`, the number of steps `it`, and
+the sizes of the next and last time steps, `Δt` and `Δt⁰`.
 
 [`mom_step!`](@ref) is the integrator: a two-stage fractional step, each stage computing
 convection and diffusion, applying the Boundary Data Immersion Method forcing, and then

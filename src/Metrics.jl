@@ -186,7 +186,7 @@ total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ)
 total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)))
 function body_momentum!(a,body,ϵ,x₀=nothing)
     T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
-    ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
+    ϵ,t,Δt,g = T(ϵ),time(a),a.Δt⁰,acceleration(a.g,a.uBC)
     moving = Val(any(!iszero,a.V))
     @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
     R

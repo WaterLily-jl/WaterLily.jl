@@ -123,7 +123,7 @@ end
 
 abstract type AbstractFlow{D,T} end
 """
-    Flow{D::Int, T::Float, Sf<:AbstractArray{T,D}, Vf<:AbstractArray{T,D+1}, Tf<:AbstractArray{T,D+2}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}}
+    Flow{D::Int, T::Float, Sf<:AbstractArray{T,D}, Vf<:AbstractArray{T,D+1}, Tf<:AbstractArray{T,D+2}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}, Tt}
 
 Composite type for a multidimensional immersed boundary flow simulation.
 
@@ -131,26 +131,34 @@ Flow solves the unsteady incompressible [Navier-Stokes equations](https://en.wik
 Solid boundaries are modelled using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/).
 The primary variables are the scalar pressure `p` (an array of dimension `D`)
 and the velocity vector field `u` (an array of dimension `D+1`).
+The time is kept in the scalars `t` (current time), `it` (number of time steps taken),
+`Δt` (size of the next time step) and `Δt⁰` (size of the last time step), which `mom_step!` updates;
+they are the only fields that can be reassigned, all others are `const`.
+`t` is accumulated in `Tt = promote_type(Float64,T)` (`Float64` for `T=Float32`, a `Float64`-valued
+`Dual` for a `Dual` `T`), and `time(flow)` converts it back to `T` for the kernels.
 """
-struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{T}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}} <: AbstractFlow{D,T}
+mutable struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{T}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}, Tt} <: AbstractFlow{D,T}
     # Fluid fields
-    u :: Vf # velocity vector field
-    u⁰:: Vf # previous velocity
-    f :: Vf # force vector
-    p :: Sf # pressure scalar field
-    σ :: Sf # divergence scalar
+    const u :: Vf # velocity vector field
+    const u⁰:: Vf # previous velocity
+    const f :: Vf # force vector
+    const p :: Sf # pressure scalar field
+    const σ :: Sf # divergence scalar
     # BDIM fields
-    V :: Vf # body velocity vector
-    μ₀:: Vf # zeroth-moment vector
-    μ₁:: Tf # first-moment tensor field
+    const V :: Vf # body velocity vector
+    const μ₀:: Vf # zeroth-moment vector
+    const μ₁:: Tf # first-moment tensor field
     # Non-fields
-    uBC :: UBC # domain boundary values/function
-    Δt:: Vector{T} # time step (stored in CPU memory)
-    ν :: T # kinematic viscosity
-    g :: G # acceleration field function
-    exitBC :: Bool # Convection exit
-    perdir :: P # tuple of periodic direction
-    λ :: Lf # convective scheme λ(u,c,d); a type parameter so conv_diff!'s kernel specializes on it
+    const uBC :: UBC # domain boundary values/function
+    Δt :: T # next time step
+    Δt⁰:: T # last time step
+    t :: Tt # current time, accumulated in promote_type(Float64,T)
+    it :: Int # number of time steps taken
+    const ν :: T # kinematic viscosity
+    const g :: G # acceleration field function
+    const exitBC :: Bool # Convection exit
+    const perdir :: P # tuple of periodic direction
+    const λ :: Lf # convective scheme λ(u,c,d); a type parameter so conv_diff!'s kernel specializes on it
     function Flow(N::NTuple{D}, uBC; mem=Array, Δt=0.25, ν=0., g=nothing,
             u0=nothing, uλ=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
         u0 = ic_kwarg(u0, uλ) # to be removed in v2.0
@@ -166,12 +174,13 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
         fv, p, σ = zeros_on(b,T,Nd), zeros_on(b,T,Ng), zeros_on(b,T,Ng)
         V, μ₀, μ₁ = zeros_on(b,T,Nd), ones_on(b,T,Nd), zeros_on(b,T,(Ng...,D,D))
         BC!(μ₀,ntuple(zero, D),false,perdir)
-        new{D,T,typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,fv,p,σ,V,μ₀,μ₁,uBC,T[Δt],T(ν),g,exitBC,perdir,λ)
+        Tt = promote_type(Float64,T)
+        new{D,T,typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g),Tt}(u,u⁰,fv,p,σ,V,μ₀,μ₁,uBC,T(Δt),T(Δt),zero(Tt),0,T(ν),g,exitBC,perdir,λ)
     end
     # field-wise constructor: lets `setproperties(flow; uBC)` swap non-field values without reallocating the fields
-    function Flow(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,ν,g,exitBC,perdir,λ)
+    function Flow(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,Δt⁰,t,it,ν,g,exitBC,perdir,λ)
         uBC isa Tuple && (uBC = eltype(p).(uBC)) # same type-stability requirement as above
-        new{ndims(p),eltype(p),typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,ν,g,exitBC,perdir,λ)
+        new{ndims(p),eltype(p),typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g),typeof(t)}(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,Δt⁰,t,it,ν,g,exitBC,perdir,λ)
     end
 end
 
@@ -183,7 +192,7 @@ and the `AbstractPoisson` pressure solver to project the velocity onto an incomp
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
 """
 @fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,poisson_kwargs=(;),kwargs...)
-    copyto!(a.u⁰,a.u); fill!(a.u,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
+    copyto!(a.u⁰,a.u); fill!(a.u,0); t₀ = time(a); t₁ = t₀+a.Δt
     # predictor u → u'
     @log "p"
     mom_predict!(a,t₀,t₁;udf,kwargs...)
@@ -192,19 +201,19 @@ and the `AbstractPoisson` pressure solver to project the velocity onto an incomp
     @log "c"
     mom_correct!(a,t₁;udf,kwargs...)
     mom_project!(a,b,2,t₁;poisson_kwargs...)
-    push!(a.Δt,CFL(a))
+    a.t, a.it, a.Δt⁰ = a.t+a.Δt, a.it+1, a.Δt
+    a.Δt = CFL(a)
 end
 
 """
-    time(a::AbstractFlow)
+    time(a::AbstractFlow{D,T})
 
-Current flow time.
+Current flow time, converted to `T` (`a.t` holds it in `promote_type(Float64,T)`).
 """
-time(a::AbstractFlow) = sum(@view(a.Δt[1:end-1]))
+time(a::AbstractFlow{D,T}) where {D,T} = convert(T,a.t)
 
 function BDIM!(a::AbstractFlow,s=1)
-    dt = a.Δt[end]
-    @loop a.f[Ii] = a.u⁰[Ii]+dt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
+    @loop a.f[Ii] = a.u⁰[Ii]+a.Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
 
@@ -244,9 +253,9 @@ the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predict
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
 function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; kwargs...)
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)              # BC MUST be at t₁
-    w==1 && a.exitBC && exitBC!(a.u,a.u⁰,a.Δt[end]) # convective exit, predictor (w=1) only
-    dt = a.Δt[end]/w; b.x .*= dt                    # initial pressure solution
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
+    w==1 && a.exitBC && exitBC!(a.u,a.u⁰,a.Δt)     # convective exit, predictor (w=1) only
+    dt = a.Δt/w; b.x .*= dt                        # initial pressure solution
     @inside b.z[I] = project_source(I,a.u,a.V,b.L)
     solver!(b; kwargs...)
     for i ∈ 1:ndims(a.p)  # apply solution and unscale to recover pressure

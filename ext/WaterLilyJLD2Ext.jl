@@ -7,13 +7,14 @@ using WaterLily: SVector, loc, interp, CFL
 """
     save!(fname, flow::AbstractFlow; dir="./")
 
-Save the `flow::AbstractFlow` pressure, velocity, and time steps arrays into a JLD2-formatted binary file (HDF5 compatible).
+Save the `flow::AbstractFlow` pressure and velocity arrays, the time `t` and the number of time steps `it` into a JLD2-formatted binary file (HDF5 compatible).
 """
 save!(fname, flow::AbstractFlow; dir="./") = jldsave(
     joinpath(dir, fname);
     p=Array(flow.p),
     u=Array(flow.u),
-    Δt=flow.Δt
+    t=flow.t,
+    it=flow.it
 )
 save!(fname::String, sim::AbstractSimulation; dir="./") = save!(fname, sim.flow; dir)
 
@@ -33,7 +34,7 @@ save!(fname, meanflow::MeanFlow; dir="./") = jldsave(
 """
     load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1)
 
-Load pressure, velocity, and time steps arrays from a JLD2-formatted binary file, interpolated
+Load pressure, velocity, time and number of time steps from a JLD2-formatted binary file, interpolated
 onto `flow`'s grid when its resolution is `scale` times the stored one or its domain is larger.
 """
 function load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1, kwargs...)
@@ -42,8 +43,8 @@ function load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1, kw
         check_sizes(sz, size(p), scale)
         regrid!(flow.p, p, sz, scale)
         regrid!(flow.u, obj["u"], sz, scale)
-        empty!(flow.Δt)
-        push!(flow.Δt, (scale .* obj["Δt"][1:end-1])..., CFL(flow))
+        flow.t, flow.it = scale*obj["t"], obj["it"]
+        flow.Δt = flow.Δt⁰ = CFL(flow)
     end
     flow
 end

@@ -21,7 +21,7 @@ end
         @test all(sim.flow.p .== restart.flow.p)
         @test all(sim.flow.u .== restart.flow.u)
         @test all(sim.flow.μ₀ .== restart.flow.μ₀)
-        @test sim.flow.Δt[end] == restart.flow.Δt[end]
+        @test sim.flow.Δt == restart.flow.Δt
         @test abs(sim_time(sim)-sim_time(restart))<1e-3
 
         # clean-up
@@ -42,7 +42,7 @@ end
 
         @test all(sim1.flow.p .== sim2.flow.p)
         @test all(sim1.flow.u .== sim2.flow.u)
-        @test all(sim1.flow.Δt .== sim2.flow.Δt)
+        @test sim1.flow.t == sim2.flow.t && sim1.flow.it == sim2.flow.it && sim1.flow.Δt == sim2.flow.Δt
 
         # temporal averages
         sim = make_bl_flow(; T=Float32, mem)
@@ -89,13 +89,13 @@ end
         sim1 = Simulation(m, ntuple(i -> i==1, D), 4; T=Float32, mem)
         sim2 = Simulation(scale .* m .+ (16,8,8)[1:D], ntuple(i -> i==1, D), 4scale; T=Float32, mem)
         fill_lin!(sim1.flow.p, D); fill_lin!(sim1.flow.u, D)
-        empty!(sim1.flow.Δt); push!(sim1.flow.Δt, 0.3f0, 0.2f0, 0.25f0)
+        sim1.flow.t, sim1.flow.it = 0.5f0, 2
         save!("lin.jld2", sim1; dir=test_dir)
         load!(sim2.flow; fname="lin.jld2", dir=test_dir, scale)
         @test Array(sim2.flow.p) ≈ regridded(sim2.flow.p, n, scale, D)
         @test Array(sim2.flow.u) ≈ regridded(sim2.flow.u, n, scale, D)
         @test sim_time(sim2) ≈ sim_time(sim1)
-        @test sim2.flow.Δt[end] == WaterLily.CFL(sim2.flow)
+        @test sim2.flow.it == 2 && sim2.flow.Δt == WaterLily.CFL(sim2.flow)
 
         mean1 = MeanFlow(sim1.flow; uu_stats=true)
         fill_lin!(mean1.P, D); fill_lin!(mean1.U, D); fill_lin!(mean1.UU, D)

@@ -121,7 +121,7 @@ time(sim::AbstractSimulation) = time(sim.flow)
     sim_time(sim::AbstractSimulation)
 
 Return the current dimensionless time of the simulation `tU/L`
-where `t=sum(Δt)`, and `U`,`L` are the simulation velocity and length
+where `t` is the flow time, and `U`,`L` are the simulation velocity and length
 scales.
 """
 sim_time(sim::AbstractSimulation) = time(sim)*sim.U/sim.L
@@ -137,8 +137,8 @@ Keyword arguments of `udf` are passed through `sim_step!`, while `poisson_kwargs
 """
 function sim_step!(sim::AbstractSimulation,t_end;remeasure=true,max_steps=typemax(Int),verbose=false,
         udf=nothing,poisson_kwargs=(;),kwargs...)
-    steps₀ = length(sim.flow.Δt)
-    while sim_time(sim) < t_end && length(sim.flow.Δt) - steps₀ < max_steps
+    it₀ = sim.flow.it
+    while sim_time(sim) < t_end && sim.flow.it - it₀ < max_steps
         sim_step!(sim; remeasure, udf, poisson_kwargs, kwargs...)
         verbose && sim_info(sim)
     end
@@ -149,11 +149,11 @@ function sim_step!(sim::AbstractSimulation;remeasure=true,udf=nothing,poisson_kw
 end
 
 """
-    measure!(sim::AbstractSimulation,t=sum(sim.flow.Δt))
+    measure!(sim::AbstractSimulation,t=time(sim)+sim.flow.Δt)
 
-Measure a dynamic `body` to update the `flow` and `pois` coefficients.
+Measure a dynamic `body` to update the `flow` and `pois` coefficients. The default `t` is the end of the next time step.
 """
-function measure!(sim::AbstractSimulation,t=sum(sim.flow.Δt))
+function measure!(sim::AbstractSimulation,t=time(sim)+sim.flow.Δt)
     measure!(sim.flow,sim.body;t,ϵ=sim.ϵ)
     update!(sim.pois)
 end
@@ -162,7 +162,7 @@ end
     sim_info(sim::AbstractSimulation)
 Prints information on the current state of a simulation.
 """
-sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim) sim.flow.Δt[end]
+sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim) sim.flow.Δt
 
 """
     perturb!(sim::AbstractSimulation; noise=0.1)

@@ -61,6 +61,7 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
 - The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
 - `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
+- `Flow` is a `mutable struct` only for its time scalars; every other field is `const`. `mom_step!` updates them after the second projection: `t` (current time, in `promote_type(Float64,T)`; `time(a)` converts it to `T` for kernels), `it` (steps taken), `Δt⁰` (last step) and `Δt = CFL(a)` (next step). The step runs from `t₀ = time(a)` to `t₁ = t₀+a.Δt`, and `measure!(sim)` defaults to `t₁`. There is no time-step history: keep one in user code if needed. A custom `AbstractFlow` that uses the generic `mom_step!` needs these four fields.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
 
 ## Pressure solver
