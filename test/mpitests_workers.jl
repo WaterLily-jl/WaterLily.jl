@@ -141,6 +141,7 @@ elseif ROLE == "parity_parallel_chan"
 
 elseif ROLE == "unit"
     using MPI
+    using ForwardDiff
     using ForwardDiff: Dual, Partials, value, partials
 
     local_dims, me, comm = init_waterlily_mpi((64, 32))
@@ -410,6 +411,24 @@ elseif ROLE == "unit"
             # last (it changes the decomposition): 2×2×1 ranks, perBC! wraps z and the halo x and y
             ld, _, _ = init_waterlily_mpi((16, 16, 8); perdir=(1, 2, 3))
             halo_selfcheck(ld, (1, 2, 3))
+        end
+
+        @testset "sgs! across rank seams: second order in a periodic box" begin
+            # test_les.jl's check on 2×2 ranks: a local wrap or copy of νₜ at a seam is a first-order error
+            ν(x,k) = 1+sin(k*x[1]+0.3)*cos(k*x[2]+0.7)/2
+            uₑ(i,x,k) = i==1 ? sin(k*x[1])*cos(k*x[2]) : -cos(k*x[1])*sin(k*x[2]+0.4)
+            ∇u(i,x,k) = ForwardDiff.gradient(z -> uₑ(i,z,k), x)
+            exact(i,x,k) = sum(j -> ForwardDiff.derivative(s -> (y = x+s*SA[j==1,j==2]; ν(y,k)*(∇u(i,y,k)[j]+∇u(j,y,k)[i])), 0.), 1:2)
+            loc_νₜ(I,u;Δ,k,off) = ν(loc(0,I,eltype(u))+off,k) # a model is called by the loop, so it adds the offset
+            err = map((32,64)) do N
+                k = 2π/N
+                sim = @distributed Simulation((N,N),(0,0),N; ν=0., T=Float64, perdir=(1,2), u0=(i,x)->uₑ(i,x,k))
+                a = sim.flow; off = global_offset(Val(2), Float64)
+                @test all(WaterLily.decomposed, 1:2)
+                a.f .= 0; sgs!(a,a.u,0.; νₜ=loc_νₜ, k, off)
+                WaterLily.global_max(maximum(abs(a.f[I,i]-exact(i,loc(i,I,Float64)+off,k)) for I ∈ inside(a.p), i ∈ 1:2))/k^2
+            end
+            @test err[2] < 0.01 && 3.5 < err[1]/err[2] < 4.5
         end
     end
 

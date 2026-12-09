@@ -65,6 +65,7 @@ function sgs!(flow, u::AbstractArray{T}, t; νₜ=smagorinsky, Δ=1, kwargs...) 
         @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,1,j)
         @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,N[j],j)
     end
+    scalar_halo!(σ) # a rank seam takes the neighbour's νₜ
     for i ∈ 1:n, j ∈ 1:n # upper minus lower flux of each momentum cell
         @loop flow.f[I,i] += νₜ2S(i,j,I+δ(j,I),σ,u)-νₜ2S(i,j,I,σ,u) over I ∈ inside(σ)
     end
