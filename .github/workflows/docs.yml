@@ -3,6 +3,7 @@ name: Documentation
 # running the whole test matrix
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/docs.yml'
       - 'docs/**'
