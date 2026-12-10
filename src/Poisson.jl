@@ -59,8 +59,8 @@ end
     a,b = @inbounds L[I,i],L[I+δ(i,I),i]
     (I.I[i]==2 ? w[i][1] : I.I[i]==size(L,i)-1 && w[i][2]) && iszero(a*b) ? max(a,b) : (a+b)/2
 end)/d
-# the (first,last) cells of each direction that touch a domain face written by `BC!`: not periodic, not a rank boundary
-bc_faces(perdir,d) = ntuple(j->(j∉perdir && phys_left(j)::Bool, j∉perdir && phys_right(j)::Bool),d)
+# the (first,last) cells of each direction that are the domain's, not a rank boundary's
+bc_faces(d) = ntuple(j->(phys_left(j)::Bool, phys_right(j)::Bool),d)
 @inline project_source(I,u,V,L,w...) = div(I,u)-δv(L,I,w...)*div(I,V) # flow divergence, not BDIM-ϵ stretching
 
 """
