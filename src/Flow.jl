@@ -203,7 +203,7 @@ Current flow time.
 time(a::AbstractFlow) = sum(@view(a.Δt[1:end-1]))
 
 zeroBC(i,x,t) = zero(eltype(x))
-@noinline function BDIM!(a::AbstractFlow,s=1) # inlined, mom_predict! with a udf boxes the flow (cause not found)
+function BDIM!(a::AbstractFlow,s=1)
     dt = a.Δt[end]
     BC!(a.f,zeroBC,false,a.perdir) # μddn reads the ghosts of a.f, which conv_diff! does not fill
     @loop a.f[Ii] = a.u⁰[Ii]+dt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
@@ -217,7 +217,7 @@ Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `
 `t₀` and `t₁` are the start and end times of the step; the domain BCs are enforced at `t₁`
 by `mom_project!`.
 """
-function mom_predict!(a::AbstractFlow, t₀, t₁; udf=nothing, kwargs...)
+function mom_predict!(a::AbstractFlow, t₀, t₁; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
@@ -230,7 +230,7 @@ end
 Corrector phase of `mom_step!`: advect under the projected `u` with the convective scheme `a.λ`,
 apply BDIM and blend with the trapezoidal weight.
 """
-function mom_correct!(a::AbstractFlow, t; udf=nothing, kwargs...)
+function mom_correct!(a::AbstractFlow, t; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
