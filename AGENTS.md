@@ -69,11 +69,11 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 
 `src/parallel.jl` declares every hook with a serial method (`_hook(..., ::Serial)`, called through `par_mode[]`); `ext/WaterLilyMPIExt.jl` adds the `::Parallel` methods and never overwrites a method. `test/mpitests.jl` runs the rank-aware unit tests and the serial/parallel parity cases (`julia --project=test test/mpitests.jl`).
 
-- Each rank holds a block of the grid with the same `N+2` layout; a ghost layer at a rank seam holds the neighbour's cells. `BC!` and `exitBC!` write a side only where `phys_left(j)`/`phys_right(j)`, and `comm!(a,perdir)`/`velocity_comm!(u,perdir)` wrap the periodic directions a rank owns in full and exchange the halos of the others. Use them, not a bare `perBC!`, after writing the interior of a field whose ghosts are read.
+- Each rank holds a block of the grid with the same `N+2` layout; a ghost layer at a rank boundary holds the neighbour's cells. `BC!` and `exitBC!` write a side only where `phys_left(j)`/`phys_right(j)`, and `comm!(a,perdir)`/`velocity_comm!(u,perdir)` wrap the periodic directions a rank owns in full and exchange the halos of the others. Use them, not a bare `perBC!`, after writing the interior of a field whose ghosts are read.
 - `loc(...)` written in an `@loop` expression is in global coordinates; a function the expression calls gets the rank's `global_offset(Val(D),T)` as an argument and adds it (see `face_momentum` in `src/Metrics.jl`).
 - Hooks dispatch on `par_mode[]` at run time, so they cannot be called inside a kernel: evaluate `boundary_type`, `phys_left`, `decomposed` or `global_offset` outside the `@loop` and pass the value in.
 - Sums, maxima and norms over the domain go through `global_sum`, `global_max`, `global_allreduce`, `global_dot`, ...; loops over a body's `bbox` use `local_bbox(body,R)`, the part of the box in the rank's block.
-- A periodic direction split over ranks takes the one-sided `Neumann()` fluxes of `conv_diff!` at its seams (`boundary_type`), since one ghost layer cannot supply `ϕuP`'s second cell.
+- A periodic direction split over ranks takes the one-sided `Neumann()` fluxes of `conv_diff!` at its rank boundaries (`boundary_type`), since one ghost layer cannot supply `ϕuP`'s second cell.
 
 ## Pressure solver
 

@@ -317,7 +317,7 @@ elseif ROLE == "unit"
         end
 
         @testset "bbox in global cell indices" begin
-            # boxed circles: one across both seams, one that the ranks right of x = 33 miss
+            # boxed circles: one across both rank boundaries, one that the ranks right of x = 33 miss
             r, R = T(6), inside(zeros(T, Nloc .+ 2))
             for (c, box) in ((SA{T}[33, 17], (24:45, 8:29)), (SA{T}[20, 17], (11:32, 8:29)))
                 circle = AutoBody((x, t) -> √sum(abs2, x .- c) - r)
@@ -442,8 +442,8 @@ elseif ROLE == "unit"
             halo_selfcheck(ld, (1, 2, 3))
         end
 
-        @testset "sgs! across rank seams: second order in a periodic box" begin
-            # test_les.jl's check on 2×2 ranks: a local wrap or copy of νₜ at a seam is a first-order error
+        @testset "sgs! across rank boundaries: second order in a periodic box" begin
+            # test_les.jl's check on 2×2 ranks: a local wrap or copy of νₜ at a rank boundary is a first-order error
             ν(x,k) = 1+sin(k*x[1]+0.3)*cos(k*x[2]+0.7)/2
             uₑ(i,x,k) = i==1 ? sin(k*x[1])*cos(k*x[2]) : -cos(k*x[1])*sin(k*x[2]+0.4)
             ∇u(i,x,k) = ForwardDiff.gradient(z -> uₑ(i,z,k), x)
@@ -476,7 +476,7 @@ elseif ROLE == "unit"
             sim2 = @distributed Simulation(2 .* m, (1,0), 8; T)
             load!(sim2; fname="rank$(mpi_rank()).jld2", dir, scale=2)
             off, p, u = global_offset(Val(2), T), sim2.flow.p, sim2.flow.u
-            within(x) = all(0 .< x .< 2 .* m)       # the seam ghosts too, not those past the domain
+            within(x) = all(0 .< x .< 2 .* m)       # the ghosts at rank boundaries too, not those past the domain
             @test all(p[I] ≈ lin((loc(0,I,T)+off)/2, 0) for I in CartesianIndices(p) if within(loc(0,I,T)+off))
             @test all(u[I,i] ≈ lin((loc(i,I,T)+off)/2, i) for I in CartesianIndices(p), i in 1:2 if within(loc(i,I,T)+off))
             @test sim2.flow.Δt[end] == WaterLily.CFL(sim2.flow)
