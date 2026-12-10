@@ -460,6 +460,20 @@ elseif ROLE == "unit"
             @test err[2] < 0.01 && 3.5 < err[1]/err[2] < 4.5
         end
 
+        @testset "δv: the domain-face rule does not apply at a rank boundary" begin
+            # a deforming circle across the rank boundaries: the source of a projection from rest is serial's
+            R,Tc = 8.,64.; s(t) = 1-(1-cospi(2t/Tc))/4; c = SA[30.5,29.5]; n = (64,64)
+            sim = @distributed Simulation(n,(0,0),2R; ν=0.1, T=Float64, body=AutoBody((x,t)->√(x'*x)-R,(x,t)->(x .- c)/s(t)))
+            a,b = sim.flow,sim.pois; L = b.levels[1].L; off = Tuple(global_offset(Val(2),Int))
+            measure!(sim,Tc/4); a.u .= 0; WaterLily.mom_project!(a,b,1,Tc/4)
+            δvₛ(I) = 1-sum(1:2) do i # the serial rule, in global cell indices
+                f,g = L[I,i],L[I+δ(i,I),i]
+                I.I[i]+off[i] ∈ (2,n[i]+1) && iszero(f*g) ? max(f,g) : (f+g)/2
+            end/2
+            @test WaterLily.global_max(maximum(abs(b.levels[1].z[I]+δvₛ(I)*WaterLily.div(I,a.V)) for I ∈ inside(a.p))) < 1e-14
+            @test WaterLily.global_sum(count(I->δvₛ(I)≠WaterLily.δv(L,I), inside(a.p))) > 0 # the case has such cells
+        end
+
         @testset "load!(; scale): each rank regrids its block from its own file" begin
             lin(x, c) = 1 + x[1] + 2x[2] + 10c   # linear in global coordinates: interpolated exactly
             dir, m = mkpath(joinpath(OUTDIR, "regrid_$(HALO)")), (32, 16)

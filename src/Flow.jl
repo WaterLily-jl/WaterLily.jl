@@ -248,8 +248,9 @@ function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; kwargs...)
     dt = a.Δt[end]/w; b.x .*= dt                    # initial pressure solution
     BC!(a.u,a.uBC,a.exitBC,a.perdir,t;comm=false)   # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,a.Δt[end];comm=false) # convective exit, predictor (w=1) only
+    w = bc_faces(a.perdir,ndims(a.p))
     velocity_comm!(a.u,a.perdir,inside(b.z)) do R   # one halo for both, while the divergence runs
-        @loop b.z[I] = project_source(I,a.u,a.V,b.L) over I ∈ R
+        @loop b.z[I] = project_source(I,a.u,a.V,b.L,w) over I ∈ R
     end
     solver!(b; synced=true, kwargs...) do R  # apply solution while the pressure halo travels
         for i ∈ 1:ndims(a.p)
