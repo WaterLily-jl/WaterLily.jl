@@ -131,7 +131,7 @@ Flow solves the unsteady incompressible [Navier-Stokes equations](https://en.wik
 Solid boundaries are modelled using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/).
 The primary variables are the scalar pressure `p` (an array of dimension `D`)
 and the velocity vector field `u` (an array of dimension `D+1`).
-`Flow` holds no time (the `Simulation` does); its constructor accepts and ignores `Δt`, so a `flow_ctor` can forward every keyword.
+`Flow` holds no time: the `Simulation` keeps it in a `Clock`.
 """
 struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{T}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}} <: AbstractFlow{D,T}
     # Fluid fields
@@ -151,7 +151,7 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
     exitBC :: Bool # Convection exit
     perdir :: P # tuple of periodic direction
     λ :: Lf # convective scheme λ(u,c,d); a type parameter so conv_diff!'s kernel specializes on it
-    function Flow(N::NTuple{D}, uBC; mem=Array, Δt=nothing, ν=0., g=nothing,
+    function Flow(N::NTuple{D}, uBC; mem=Array, ν=0., g=nothing,
             u0=nothing, uλ=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
         u0 = ic_kwarg(u0, uλ) # to be removed in v2.0
         uBC isa Tuple && (uBC = T.(uBC)) # same type for all components: `uBC[i]` must be type-stable in GPU kernels
@@ -178,7 +178,7 @@ end
 """
     mom_step!(a::AbstractFlow,b::AbstractPoisson,t,Δt;udf=nothing,poisson_kwargs=(;),kwargs...)
 
-Integrate the `Flow` from time `t` to `t+Δt` using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/)
+Integrate the `Flow` one time step `Δt` from time `t` using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/)
 and the `AbstractPoisson` pressure solver to project the velocity onto an incompressible flow.
 Returns the next time step, `CFL(a)`. The flow holds no time: `sim_step!` keeps it in the `Simulation`.
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
@@ -187,56 +187,55 @@ Returns the next time step, `CFL(a)`. The flow holds no time: `sim_step!` keeps 
     copyto!(a.u⁰,a.u); fill!(a.u,0); Δt = convert(T,Δt); t₀ = convert(T,t); t₁ = t₀+Δt
     # predictor u → u'
     @log "p"
-    mom_predict!(a,t₀,t₁;Δt,udf,kwargs...)
-    mom_project!(a,b,1,t₁;Δt,poisson_kwargs...)
+    mom_predict!(a,t₀,Δt;udf,kwargs...)
+    mom_project!(a,b,1,t₁,Δt;poisson_kwargs...)
     # corrector u → u¹
     @log "c"
-    mom_correct!(a,t₁;Δt,udf,kwargs...)
-    mom_project!(a,b,2,t₁;Δt,poisson_kwargs...)
+    mom_correct!(a,t₁,Δt;udf,kwargs...)
+    mom_project!(a,b,2,t₁,Δt;poisson_kwargs...)
     CFL(a)
 end
 
-function BDIM!(a::AbstractFlow,s=1;Δt)
+function BDIM!(a::AbstractFlow,Δt,s=1)
     @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
 
 """
-    mom_predict!(a::AbstractFlow, t₀, t₁; Δt, udf=nothing, kwargs...)
+    mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
 
 Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `a.λ` and apply BDIM.
-`t₀` and `t₁` are the start and end times of the step, `Δt` its size (`t₁-t₀` loses precision
-in `T` at large `t`); the domain BCs are enforced at `t₁` by `mom_project!`.
+`t₀` is the start of the step and `Δt` its size; the domain BCs are enforced at `t₀+Δt` by `mom_project!`.
 """
-function mom_predict!(a::AbstractFlow, t₀, t₁; Δt, udf=nothing, kwargs...)
+function mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
-    BDIM!(a;Δt)
+    BDIM!(a,Δt)
 end
 
 """
-    mom_correct!(a::AbstractFlow, t; Δt, udf=nothing, kwargs...)
+    mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
 
-Corrector phase of `mom_step!`: advect under the projected `u` with the convective scheme `a.λ`,
-apply BDIM and blend with the trapezoidal weight.
+Corrector phase of `mom_step!`: advect under the projected `u` at the end time `t` of the step of size `Δt`,
+with the convective scheme `a.λ`, apply BDIM and blend with the trapezoidal weight.
 """
-function mom_correct!(a::AbstractFlow, t; Δt, udf=nothing, kwargs...)
+function mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
-    BDIM!(a,2;Δt)
+    BDIM!(a,Δt,2)
 end
 scale_u!(a::AbstractFlow{D,T},s) where {D,T} = (s=T(s); @loop a.u[Ii] *= s over Ii ∈ inside_u(size(a.p)))
 
 """
-    mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; Δt, kwargs...)
+    mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
 
 Projection phase of `mom_step!`: solve the pressure Poisson equation, correct
 the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predictor and `w=2`
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
-function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; Δt, kwargs...)
+function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
     BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
     dt = Δt/w; b.x .*= dt                          # initial pressure solution

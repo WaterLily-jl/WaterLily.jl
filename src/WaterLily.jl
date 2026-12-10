@@ -100,9 +100,7 @@ Constructor for a WaterLily.jl simulation:
   - `T`: Array element type.
   - `mem`: memory location. `Array`, `CuArray`, `ROCm` to run on CPU, NVIDIA, or AMD devices, respectively.
   - `flow_ctor`: Factory callable `(dims, uBC; kw...) -> AbstractFlow` to substitute a custom flow type.
-        The callable receives all standard keyword arguments forwarded from this constructor.
         Used by downstream packages (e.g. LilyPad.jl) to inject a custom `AbstractFlow` subtype.
-        `Flow` ignores `Δt`, which only a fixed-step flow needs.
   - `pois_ctor`: Factory callable `flow -> AbstractPoisson` to substitute a custom Poisson solver.
         Called after `flow_ctor` with the constructed flow as argument.
         Used by downstream packages (e.g. BiotSavartBCs.jl) to inject a custom `AbstractPoisson` subtype.
@@ -134,7 +132,7 @@ mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, 
         isnothing(U) && (U = √sum(abs2,uBC))
         u0 = ic_kwarg(u0, uλ)
         check_fn(uBC,N,T,3); check_fn(g,N,T,3); check_fn(u0,N,T,2)
-        flow = flow_ctor(dims,uBC;u0,Δt,ν,g,λ,T,mem,perdir,exitBC)
+        flow = flow_ctor(dims,uBC;u0,ν,g,λ,T,mem,perdir,exitBC)
         measure!(flow,body;ϵ)
         Simulation(U,L,ϵ,flow,body,pois_ctor(flow),Clock(T(Δt)))
     end
