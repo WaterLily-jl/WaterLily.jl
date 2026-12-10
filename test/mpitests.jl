@@ -1,5 +1,5 @@
 # Runs `mpitests_workers.jl` under `MPI.mpiexec()`: rank-aware unit tests, and serial/parallel parity
-# of a 2D moving cylinder, a 3D sphere and a 2D anisotropic channel (multigrid depth)
+# of a 2D moving cylinder, a 3D sphere, a 2D anisotropic channel (multigrid depth) and a 3D LES of the Taylor-Green vortex
 
 using Test, MPI, Printf
 
@@ -83,7 +83,8 @@ end
 
         for (case, key, np) in (("cyl",  "cylinder", NP_2D),
                                 ("sph",  "sphere",   NP_3D),
-                                ("chan", "channel",  NP_2D))
+                                ("chan", "channel",  NP_2D),
+                                ("tgv",  "tgv",      NP_3D))
             @testset "$(key) np=$(np)" begin
                 pfile = joinpath(OUTDIR, "parallel_$(case).toml")
                 isfile(pfile) && rm(pfile)

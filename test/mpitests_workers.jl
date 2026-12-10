@@ -2,7 +2,7 @@
 
 using Test
 using WaterLily
-using WaterLily: @loop, loc, inside, δ
+using WaterLily: @loop, loc, inside, δ, cds
 using StaticArrays
 
 const ROLE   = ARGS[1]
@@ -92,6 +92,27 @@ function run_sphere!(parallel::Bool; nsteps=15)
             t=Float64(sim_time(sim)))
 end
 
+# 3D Taylor-Green vortex at Re=1600 in a periodic box, explicit LES (`cds` with `sgs!`), as in WaterLily#418
+function run_tgv!(parallel::Bool; nsteps=30)
+    L = 32; U = T(1); κ = T(2π/L); ν = T(1/(κ*1600))
+    u0(i, x) = i==1 ? -U*sin(κ*x[1])*cos(κ*x[2])*cos(κ*x[3]) : i==2 ? U*cos(κ*x[1])*sin(κ*x[2])*cos(κ*x[3]) : zero(T)
+    sim = parallel ?
+        (@distributed Simulation((L, L, L), (0, 0, 0), 1/κ; U, u0, ν, T, λ=cds, perdir=(1, 2, 3))) :
+        Simulation((L, L, L), (0, 0, 0), 1/κ; U, u0, ν, T, λ=cds, perdir=(1, 2, 3))
+    for _ in 1:nsteps
+        sim_step!(sim; remeasure=false, udf=sgs!, νₜ=vreman)
+    end
+    u, σ = sim.flow.u, sim.flow.σ
+    mean!(f) = (@loop σ[I] = f(I, u) over I ∈ inside(σ); Float64(WaterLily.global_allreduce(sum(@view σ[inside(σ)])))/L^3)
+    E = mean!(WaterLily.ke); Z = mean!((I, u) -> sum(abs2, WaterLily.ω(I, u))/2)
+    νₜ(I, u) = vreman(I, u; Δ=one(T))
+    @loop σ[I] = νₜ(I, u) over I ∈ inside(σ)
+    νmax = WaterLily.global_max(maximum(@view σ[inside(σ)]))
+    return (E=E, Z=Z/κ^2, nut_nu=Float64(νmax/ν), # enstrophy in (Uκ)² and νₜ in ν: above the floor of the comparison
+            pmax=Float64(WaterLily.global_max(maximum(abs, sim.flow.p))),
+            umax=Float64(WaterLily.global_max(maximum(abs, u))), t=Float64(sim_time(sim)))
+end
+
 # a body measured only over a fixed box of global cell indices
 struct Boxed{B} <: WaterLily.AbstractBody
     body::B
@@ -120,6 +141,7 @@ if ROLE == "parity_serial"
     write_results(joinpath(OUTDIR, "serial_cyl.toml"),  "cylinder", cyl)
     write_results(joinpath(OUTDIR, "serial_sph.toml"),  "sphere",   sph)
     write_results(joinpath(OUTDIR, "serial_chan.toml"), "channel",  chan)
+    write_results(joinpath(OUTDIR, "serial_tgv.toml"),  "tgv",      run_tgv!(false))
 
 elseif ROLE == "parity_parallel_cyl"
     using MPI
@@ -138,6 +160,12 @@ elseif ROLE == "parity_parallel_chan"
     chan = run_channel!(true)
     WaterLily.mpi_rank() == 0 &&
         write_results(joinpath(OUTDIR, "parallel_chan.toml"), "channel", chan)
+
+elseif ROLE == "parity_parallel_tgv"
+    using MPI
+    tgv = run_tgv!(true)
+    WaterLily.mpi_rank() == 0 &&
+        write_results(joinpath(OUTDIR, "parallel_tgv.toml"), "tgv", tgv)
 
 elseif ROLE == "unit"
     using MPI
