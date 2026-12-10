@@ -2,6 +2,7 @@
 
 ## v1.13
 
+- **MPI parallelism** ([#281](https://github.com/WaterLily-jl/WaterLily.jl/pull/281)): with `using MPI`, `sim = @distributed Simulation(dims, ...)` splits the domain over the ranks of `mpiexec -n N julia script.jl`, on CPUs and GPUs (one GPU per rank). The script is otherwise the serial one, written in global coordinates. WaterLily exchanges the halos itself; `halo=:igg` with `using ImplicitGlobalGrid` selects ImplicitGlobalGrid.jl's exchange instead. See the Parallel (MPI) reference page, and `AGENTS.md` for the hooks other packages use.
 - **Momentum-balance forces**: `total_force` and `total_moment` now sum the momentum the body gives the control volume within `sim.ϵ` of the body. This greatly improves the viscous force accounting and ensures consistent solving and measurement of the flow.
 - **Closed pressure integrals**: `pressure_force` and `pressure_moment` now sum the pressure term `μ₀∇p` over the faces, so a uniform pressure gives exactly zero (#369).
 - **Viscous integrals**: Deprecation warning for `viscous_force` and `viscous_moment` since they are now defined as the difference of `total` and `pressure`, which should be called seprately instead.

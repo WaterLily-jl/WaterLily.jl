@@ -95,15 +95,15 @@ Compute ``∥𝛚∥`` at the center of cell `I`.
 """
 @inline ω_mag(I::CartesianIndex{3},u) = norm2(ω(I,u))
 """
-    ω_θ(I::CartesianIndex{3},z,center,u)
+    ω_θ(I::CartesianIndex{3}, z, center, u, offset=zero(SVector{3,eltype(u)}))
 
 Compute ``𝛚⋅𝛉`` at the center of cell `I` where ``𝛉`` is the azimuth
 direction around vector `z` passing through `center`.
-`z` and `center` are converted to the element type of `u`.
+`z` and `center` are converted to the element type of `u`. `offset` is the rank's `global_offset` under MPI.
 """
-@inline function ω_θ(I::CartesianIndex{3},z,center,u)
+@inline function ω_θ(I::CartesianIndex{3},z,center,u,offset=zero(SVector{3,eltype(u)}))
     T = eltype(u)
-    θ = SVector{3,T}(z) × (loc(0,I,T)-SVector{3,T}(center))
+    θ = SVector{3,T}(z) × (loc(0,I,T)+offset-SVector{3,T}(center))
     n = norm2(θ)
     n<=eps(n) ? zero(n) : θ'*ω(I,u) / n
 end
@@ -141,7 +141,7 @@ end
 
 Sum the workspace `df` over the domain in its own element type, returning one value per component.
 """
-sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
+sumdims(df) = global_allreduce(sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array)
 
 """
     pressure_force(sim)
@@ -151,13 +151,13 @@ Compute the pressure force on an immersed body.
 pressure_force(sim) = pressure_force(sim.flow,sim.body,sim.ϵ)
 pressure_force(flow::AbstractFlow,body,ϵ=1) = pressure_force(flow.p,flow.f,body,time(flow),ϵ)
 function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
-    fill!(df,zero(T)); R = bbox(body,inside(p))
-    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p)) over I ∈ R
+    fill!(df,zero(T)); R = local_bbox(body,inside(p)); offset = global_offset(Val(ndims(p)),T)
+    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p),offset) over I ∈ R
     sumdims(df)
 end
-@inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ,R,N) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ,R,N)-μ₀ᵢ(body,I,i,t,ϵ,R,N),D)
-@inline μ₀ᵢ(body,I,i,t,ϵ::T,R,N) where T = # μ₀=1 outside bbox, but domain faces are measured
-    I∈R || I[i]==N[i] ? μ₀(T(sdf(body,loc(i,I,T),t;fastd²=(1+ϵ)^2)),ϵ) : one(T)
+@inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ,R,N,offset) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ,R,N,offset)-μ₀ᵢ(body,I,i,t,ϵ,R,N,offset),D)
+@inline μ₀ᵢ(body,I,i,t,ϵ::T,R,N,offset) where T = # μ₀=1 outside bbox, but domain faces are measured
+    I∈R || I[i]==N[i] ? μ₀(T(sdf(body,loc(i,I,T)+offset,t;fastd²=(1+ϵ)^2)),ϵ) : one(T)
 
 """
     S(I::CartesianIndex,u)
@@ -192,22 +192,23 @@ Compute the total force on an immersed body from the momentum balance of the cel
 total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ)
 total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)))
 function body_momentum!(a,body,ϵ,x₀=nothing)
-    T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
+    T,N,R = eltype(a.p),size(a.p),local_bbox(body,inside(a.p))
     ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
-    moving = Val(any(!iszero,a.V))
-    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
+    moving = Val(any(!iszero,a.V)); offset = global_offset(Val(length(N)),T)
+    per = ntuple(j->boundary_type(j,a.perdir) isa Periodic,length(N)) # outside the kernel: under MPI it asks the rank layout
+    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,per,N,Δt,g,body,ϵ,t,moving,offset),offset) over I ∈ R
     R
 end
-lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
+lever!(f,R,x₀) = (offset = global_offset(Val(ndims(f)-1),eltype(f)); @loop f[I,:] .= lever(I,x₀,faces(f,I),offset) over I ∈ R)
 @inline faces(f,I::CartesianIndex{D}) where D = fSV(i->f[I,i],D)
-@inline lever(I::CartesianIndex,::Nothing,m) = m
-@inline lever(I::CartesianIndex{D},x₀,m) where D = sum(ntuple(i->cross(loc(i,I,eltype(m))-x₀,fSV(j->ifelse(j==i,m[i],zero(eltype(m))),D)),D))
+@inline lever(I::CartesianIndex,::Nothing,m,offset) = m
+@inline lever(I::CartesianIndex{D},x₀,m,offset) where D = sum(ntuple(i->cross(loc(i,I,eltype(m))+offset-x₀,fSV(j->ifelse(j==i,m[i],zero(eltype(m))),D)),D))
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
-@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
-    (I,i),x = splitn(Ii),loc(Ii,eltype(p))
+@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,per,N,Δt,g,body,ϵ,t,moving,offset)
+    (I,i),x = splitn(Ii),loc(Ii,eltype(p))+offset
     (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
-    r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
+    r = sum(ntuple(j->(bc = per[j] ? Periodic() : Neumann(); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
     r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
 end
 @inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
@@ -232,8 +233,8 @@ Computes the pressure moment on an immersed body relative to point x₀.
 pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,sim.ϵ)
 pressure_moment(x₀,flow::AbstractFlow,body,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,time(flow),ϵ)
 function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
-    fill!(df,zero(T)); x₀ = T.(x₀); R = bbox(body,inside(p))
-    @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p))) over I ∈ R
+    fill!(df,zero(T)); x₀ = T.(x₀); R = local_bbox(body,inside(p)); offset = global_offset(Val(ndims(p)),T)
+    @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p),offset)) over I ∈ R
     sumdims(df)
 end
 

@@ -17,3 +17,5 @@
   for interactive and 3D rendering with Makie.
 - **[Utilities](utilities.md)**: interpolation, sub-grid-scale modelling, and 2D-to-3D
   field spreading.
+- **[Parallel (MPI)](parallel.md)**: running on many MPI ranks, with the halo exchange and
+  the reductions across ranks.

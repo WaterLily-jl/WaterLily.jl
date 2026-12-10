@@ -82,6 +82,7 @@ end
             "reference/io.md",
             "reference/plotting.md",
             "reference/utilities.md",
+            "reference/parallel.md",
         ],
         "Code gallery" => [
             "Code gallery overview" => "gallery/index.md",
