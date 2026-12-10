@@ -4,7 +4,7 @@
 
 - **Momentum-balance forces**: `total_force` and `total_moment` now sum the momentum the body gives the control volume within `sim.ϵ` of the body. This greatly improves the viscous force accounting and ensures consistent solving and measurement of the flow.
 - **Closed pressure integrals**: `pressure_force` and `pressure_moment` now sum the pressure term `μ₀∇p` over the faces, so a uniform pressure gives exactly zero (#369).
-- **Bodies on a periodic boundary**: `BDIM!` now makes the ghosts of `flow.f` periodic before `μddn` reads them, and `δv(L,I,perdir)` keeps the opposite-face rule to the domain faces zeroed by `BC!`, so a body crossing a periodic boundary gives the same flow as the same body in the interior. `project_source(I,u,V,L,perdir)` takes the periodic directions; both default to `perdir=()`, so existing calls work. Results of runs with a body on a periodic boundary change.
+- **Bodies on a periodic boundary**: `BDIM!` now makes the ghosts of `flow.f` periodic before `μddn` reads them, and `δv(L,I,perdir)` keeps the opposite-face rule to the domain faces zeroed by `BC!`, so a body crossing a periodic boundary gives the same flow as the same body in the interior. `project_source(I,u,V,L,perdir)` takes the periodic directions; both default to `perdir=()`, so existing calls work. Results of runs with a body on a periodic boundary change (#429).
 - **Viscous integrals**: Deprecation warning for `viscous_force` and `viscous_moment` since they are now defined as the difference of `total` and `pressure`, which should be called seprately instead.
 
 ## v1.12
