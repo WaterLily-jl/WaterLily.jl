@@ -227,14 +227,15 @@ end
     end
 end
 
-@testset "Body on a periodic boundary" begin
+@testset "Body on a domain boundary" begin
     # δv: a face zeroed by a body in a periodic direction is solid, only `BC!`'s domain faces take the opposite value
     L = ones(Float32,6,6,2); L[2,3,1] = 0; L[3,3,1] = 0.5f0; I = CartesianIndex(2,3)
     @test WaterLily.δv(L,I) ≈ 0.25f0 && WaterLily.δv(L,I,(1,)) ≈ 0.375f0 && WaterLily.δv(L,I,(2,)) ≈ 0.25f0
-    for f ∈ arrays
-        # BDIM! reads the ghosts of a.f through μddn: in a periodic direction they must not hold what conv_diff! left
-        a = Flow((8,8),(1,0);perdir=(1,),mem=f,T=Float32)
+    for f ∈ arrays, perdir ∈ ((1,),())
+        # BDIM! reads the ghosts of a.f through μddn: they must not hold what conv_diff! left there or in the wall-normal faces
+        a = Flow((8,8),(1,0);perdir,mem=f,T=Float32)
         r,ghosts = rand(Float32,size(a.f)),zeros(Float32,size(a.f)); ghosts[[1,end],:,:] .= 1
+        ghosts[:,[1,end],:] .= 1; ghosts[:,2,2] .= 1; isempty(perdir) && (ghosts[2,:,1] .= 1)
         copyto!(a.u⁰,rand(Float32,size(a.u))); copyto!(a.μ₁,rand(Float32,size(a.μ₁)))
         BDIM(r) = (copyto!(a.f,r); fill!(a.u,0); WaterLily.BDIM!(a); Array(a.u))
         @test BDIM(r) == BDIM(r .+ ghosts)

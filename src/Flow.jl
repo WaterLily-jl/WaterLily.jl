@@ -202,10 +202,11 @@ Current flow time.
 """
 time(a::AbstractFlow) = sum(@view(a.Δt[1:end-1]))
 
-function BDIM!(a::AbstractFlow,s=1)
+zeroBC(i,x,t) = zero(eltype(x))
+@noinline function BDIM!(a::AbstractFlow,s=1) # inlined into mom_predict! with a udf, its BC! allocates
     dt = a.Δt[end]
+    BC!(a.f,zeroBC,false,a.perdir) # μddn reads the ghosts of a.f, which conv_diff! does not fill
     @loop a.f[Ii] = a.u⁰[Ii]+dt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
-    perBC!(a.f,a.perdir) # μddn reads the ghosts of a.f, where conv_diff! leaves no periodic flux sum
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
 
