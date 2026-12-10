@@ -48,21 +48,21 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 
 ## The time step
 
-`mom_step!` (`src/Flow.jl`) saves `u⁰ = u`, zeroes `u`, then runs four phases. Read the functions; these are the rules they rely on:
+`mom_step!(a,b,t,Δt)` (`src/Flow.jl`) saves `u⁰ = u`, zeroes `u`, runs four phases from `t₀ = t` to `t₁ = t₀+Δt` (both converted to `T`) and returns `CFL(a)`. Each phase receives `Δt` as a required keyword. Read the functions; these are the rules they rely on:
 
 | Phase | Does | Holds afterwards |
 |-------|------|------------------|
-| `mom_predict!(a,t₀,t₁)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a)` | interior of `u` updated, ghosts stale |
-| `mom_project!(a,b,1,t₁)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
-| `mom_correct!(a,t₁)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,2)` | interior averaged with the predictor, ghosts stale |
-| `mom_project!(a,b,2,t₁)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
+| `mom_predict!(a,t₀,t₁;Δt)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a;Δt)` | interior of `u` updated, ghosts stale |
+| `mom_project!(a,b,1,t₁;Δt)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
+| `mom_correct!(a,t₁;Δt)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,2;Δt)` | interior averaged with the predictor, ghosts stale |
+| `mom_project!(a,b,2,t₁;Δt)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
 
-- `mom_step!(a,b;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
+- `mom_step!(a,b,t,Δt;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
 - Domain BCs are applied only inside `mom_project!`. Code that runs between `BDIM!` and the projection (a `udf`, an override) must not read the ghosts of `u`.
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
 - The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
 - `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
-- `Flow` is a `mutable struct` only for its time scalars; every other field is `const`. `mom_step!` updates them after the second projection: `t` (current time, in `promote_type(Float64,T)`; `time(a)` converts it to `T` for kernels), `it` (steps taken), `Δt⁰` (last step) and `Δt = CFL(a)` (next step). The step runs from `t₀ = time(a)` to `t₁ = t₀+a.Δt`, and `measure!(sim)` defaults to `t₁`. There is no time-step history: keep one in user code if needed. A custom `AbstractFlow` that uses the generic `mom_step!` needs these four fields.
+- `Flow` holds no time. The `Simulation` keeps it in `sim.clock`, an immutable `Clock` (`src/WaterLily.jl`) with `t` (current time, in `promote_type(Float64,T)`; `time(sim)` converts it to `T` for kernels), `it` (steps taken), `Δt⁰` (last step) and `Δt` (next step). `sim_step!` replaces it with `tick(clock,Δt)`, where `Δt` is the value `mom_step!` returned; saving `c = sim.clock` and restoring `sim.clock = c` reverts a step's time. `measure!(sim)` defaults to `time(sim)+sim.clock.Δt`. There is no time-step history: keep one in user code if needed. Flow-level functions that need the time take it as an argument: `total_force(flow,body,ϵ;t,Δt)` (with `Δt` the last step), `pressure_force(flow,body,ϵ;t)`, `update!(meanflow,flow,t)`; their `sim` forms pass it.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
 
 ## Pressure solver
@@ -106,7 +106,7 @@ Every contribution comes with benchmark results (see the README): run [WaterLily
 
 ## Extension points and downstream packages
 
-- `Simulation(...; flow_ctor, pois_ctor)` injects a custom `AbstractFlow` or `AbstractPoisson`. `flow_ctor` receives `(dims, uBC; u0, Δt, ν, g, λ, T, mem, perdir, exitBC)`.
+- `Simulation(...; flow_ctor, pois_ctor)` injects a custom `AbstractFlow` or `AbstractPoisson`. `flow_ctor` receives `(dims, uBC; u0, Δt, ν, g, λ, T, mem, perdir, exitBC)`; `Flow` ignores `Δt`, which only a fixed-step flow needs (for its `CFL`).
 - `Simulation` and `Flow` are parametric in the types of their fields, so a field can only be reassigned with a value of the same type. To change a type, for example a `uBC` tuple for a function, build the new value and swap it in, which does not copy the arrays: `flow = WaterLily.setproperties(sim.flow; uBC)`, then `sim = WaterLily.setproperties(sim; flow)` (tested in `test_flow.jl`).
 - Dispatch on your own subtype: the `mom_step!` phases and `CFL` for an `AbstractFlow`; `solver!`, `update!`, `diagonal` (or all of `mom_project!`) for an `AbstractPoisson`; `measure`, `measure_sdf!`, `bbox` for an `AbstractBody`; `sim_step!` for an `AbstractSimulation`.
 

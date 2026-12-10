@@ -122,7 +122,7 @@ function sim_gif!(sim;duration=1,step=0.1,verbose=true,CIs=inside(sim.flow.p),
         plotbody && body_plot!(sim,dat,dat_plot;CIs)
         hidedecorations && Plots.plot!(showaxis=false,ticks=false,grid=false,colorbar=false,margin=0mm)
         verbose && println("tU/L=",round(tᵢ,digits=4),
-                           ", Δt=",round(sim.flow.Δt,digits=3))
+                           ", Δt=",round(sim.clock.Δt,digits=3))
     end
     if isnothing(video)
         gif(anim;fps=framerate)

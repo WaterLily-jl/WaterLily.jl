@@ -1,8 +1,8 @@
 @testset "ForwardDiff" begin
     using ForwardDiff
     # the time is accumulated in a Float64-valued Dual and used in kernels as T
-    let T = ForwardDiff.Dual{Nothing,Float32,1}, flow = Flow((8,8),(1,0);T)
-        @test flow.t isa ForwardDiff.Dual{Nothing,Float64,1} && WaterLily.time(flow) isa T
+    let T = ForwardDiff.Dual{Nothing,Float32,1}, sim = Simulation((8,8),(1,0),8;T)
+        @test sim.clock.t isa ForwardDiff.Dual{Nothing,Float64,1} && WaterLily.time(sim) isa T
     end
     # Bypass extract_jacobian/valtype in ForwardDiff.jl so nested FD
     # works inside GPU kernels. Sanity-check that they match stock ForwardDiff,

@@ -5,18 +5,17 @@ import WaterLily: save!, load!
 using WaterLily: SVector, loc, interp, CFL
 
 """
-    save!(fname, flow::AbstractFlow; dir="./")
+    save!(fname, sim::AbstractSimulation; dir="./")
 
-Save the `flow::AbstractFlow` pressure and velocity arrays, the time `t` and the number of time steps `it` into a JLD2-formatted binary file (HDF5 compatible).
+Save the flow pressure and velocity arrays, the time `t` and the number of time steps `it` into a JLD2-formatted binary file (HDF5 compatible).
 """
-save!(fname, flow::AbstractFlow; dir="./") = jldsave(
+save!(fname::String, sim::AbstractSimulation; dir="./") = jldsave(
     joinpath(dir, fname);
-    p=Array(flow.p),
-    u=Array(flow.u),
-    t=flow.t,
-    it=flow.it
+    p=Array(sim.flow.p),
+    u=Array(sim.flow.u),
+    t=sim.clock.t,
+    it=sim.clock.it
 )
-save!(fname::String, sim::AbstractSimulation; dir="./") = save!(fname, sim.flow; dir)
 
 """
     save!(fname, meanflow::MeanFlow; dir="./")
@@ -32,23 +31,23 @@ save!(fname, meanflow::MeanFlow; dir="./") = jldsave(
 )
 
 """
-    load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1)
+    load!(sim::AbstractSimulation; fname="WaterLily.jld2", dir="./", scale=1)
 
 Load pressure, velocity, time and number of time steps from a JLD2-formatted binary file, interpolated
-onto `flow`'s grid when its resolution is `scale` times the stored one or its domain is larger.
+onto the grid of `sim.flow` when its resolution is `scale` times the stored one or its domain is larger.
 """
-function load!(flow::AbstractFlow; fname="WaterLily.jld2", dir="./", scale=1, kwargs...)
+function load!(sim::AbstractSimulation, ::Val{:jld2}; fname="WaterLily.jld2", dir="./", scale=1, kwargs...)
+    flow = sim.flow
     jldopen(joinpath(dir, fname)) do obj
         sz, p = size(flow.p), obj["p"]
         check_sizes(sz, size(p), scale)
         regrid!(flow.p, p, sz, scale)
         regrid!(flow.u, obj["u"], sz, scale)
-        flow.t, flow.it = scale*obj["t"], obj["it"]
-        flow.Δt = flow.Δt⁰ = CFL(flow)
+        Δt = CFL(flow)
+        sim.clock = typeof(sim.clock)(scale*obj["t"], obj["it"], Δt, Δt)
     end
-    flow
+    sim
 end
-load!(sim::AbstractSimulation, ::Val{:jld2}; kwargs...) = load!(sim.flow; kwargs...)
 
 """
     load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1)
