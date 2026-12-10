@@ -146,11 +146,11 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 """
     pressure_force(sim)
 
-Compute the pressure force on an immersed body. The `flow` form, `pressure_force(flow,body,ϵ=1;t)`, needs the time `t`.
+Compute the pressure force on an immersed body.
 """
-pressure_force(sim) = pressure_force(sim.flow,sim.body,sim.ϵ;t=time(sim))
-pressure_force(flow::AbstractFlow,body,ϵ=1;t) = pressure_force(flow.p,flow.f,body,t,ϵ)
-function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
+pressure_force(flow::AbstractFlow,body,t=0,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
+function pressure_force(p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
     fill!(df,zero(T)); R = bbox(body,inside(p))
     @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p)) over I ∈ R
     sumdims(df)
@@ -171,10 +171,10 @@ Rate-of-strain tensor.
 
 Deprecated: Computes `total_force - pressure_force`. Call them separately instead.
 """
-viscous_force(sim) = viscous_force(sim.flow,sim.body,sim.ϵ;t=time(sim),Δt=sim.clock.Δt⁰)
-function viscous_force(flow,body,ϵ=1;t,Δt)
+viscous_force(sim) = viscous_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function viscous_force(flow,body,t,Δt,ϵ=1)
     Base.depwarn("`viscous_force = total_force - pressure_force`. Call them seperately instead.",:viscous_force)
-    total_force(flow,body,ϵ;t,Δt)-pressure_force(flow,body,ϵ;t)
+    total_force(flow,body,t,Δt,ϵ)-pressure_force(flow,body,t,ϵ)
 end
 
 """
@@ -188,12 +188,12 @@ Total stress tensor (pressure and viscous) acting on the body surface, so that `
     total_force(sim)
 
 Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
-The `flow` form, `total_force(flow,body,ϵ=1;t,Δt)`, needs the time `t` and the last time step `Δt`,
+The `flow` form, `total_force(flow,body,t,Δt,ϵ=1)`, needs the time `t` and the last time step `Δt`,
 which took `flow.u⁰` to `flow.u`.
 """
-total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ;t=time(sim),Δt=sim.clock.Δt⁰)
-total_force(flow,body,ϵ=1;t,Δt) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ;t,Δt)))
-function body_momentum!(a,body,ϵ,x₀=nothing;t,Δt)
+total_force(sim) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+total_force(flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ)))
+function body_momentum!(a,body,t,Δt,ϵ,x₀=nothing)
     T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
     ϵ,t,Δt,g = T(ϵ),T(t),T(Δt),acceleration(a.g,a.uBC)
     moving = Val(any(!iszero,a.V))
@@ -231,9 +231,9 @@ using LinearAlgebra: cross
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
 """
-pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,sim.ϵ;t=time(sim))
-pressure_moment(x₀,flow::AbstractFlow,body,ϵ=1;t) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
-function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,t=0,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
+function pressure_moment(x₀,p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
     fill!(df,zero(T)); x₀ = T.(x₀); R = bbox(body,inside(p))
     @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p))) over I ∈ R
     sumdims(df)
@@ -244,10 +244,10 @@ end
 
 Deprecated: `viscous_moment = total_moment - pressure_moment`. Call them seperately instead.
 """
-viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,sim.ϵ;t=time(sim),Δt=sim.clock.Δt⁰)
-function viscous_moment(x₀,flow,body,ϵ=1;t,Δt)
+viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function viscous_moment(x₀,flow,body,t,Δt,ϵ=1)
     Base.depwarn("`viscous_moment = total_moment - pressure_moment`. Call them seperately instead.",:viscous_moment)
-    total_moment(x₀,flow,body,ϵ;t,Δt)-pressure_moment(x₀,flow,body,ϵ;t)
+    total_moment(x₀,flow,body,t,Δt,ϵ)-pressure_moment(x₀,flow,body,t,ϵ)
 end
 
 """
@@ -255,17 +255,17 @@ end
 
 Compute the total moment on an immersed body relative to point x₀.
 """
-total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,sim.ϵ;t=time(sim),Δt=sim.clock.Δt⁰)
-total_moment(x₀,flow,body,ϵ=1;t,Δt) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ,eltype(flow.p).(x₀);t,Δt)))
+total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+total_moment(x₀,flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ,eltype(flow.p).(x₀))))
 
 """
     total_force_and_moment(x₀,sim)
 
 Compute the total force and the total moment relative to point x₀.
 """
-total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,sim.ϵ;t=time(sim),Δt=sim.clock.Δt⁰)
-function total_force_and_moment(x₀,flow,body,ϵ=1;t,Δt)
-    R = body_momentum!(flow,body,ϵ;t,Δt); F = -sumdims(boxed(flow.f,R))
+total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function total_force_and_moment(x₀,flow,body,t,Δt,ϵ=1)
+    R = body_momentum!(flow,body,t,Δt,ϵ); F = -sumdims(boxed(flow.f,R))
     lever!(flow.f,R,eltype(flow.p).(x₀))
     F,-sumdims(boxed(flow.f,R))
 end

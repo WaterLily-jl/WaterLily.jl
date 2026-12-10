@@ -105,12 +105,10 @@ Constructor for a WaterLily.jl simulation:
         Called after `flow_ctor` with the constructed flow as argument.
         Used by downstream packages (e.g. BiotSavartBCs.jl) to inject a custom `AbstractPoisson` subtype.
 
-The `Simulation` keeps the time in `sim.clock`, a [`Clock`](@ref) that `sim_step!` replaces after each step;
-`Flow` holds none.
-
 The `Simulation` type is parametric in the types of its fields, so a field can only be reassigned in place
 (e.g. `sim.body = setmap(sim.body; θ)`) with a value of the same type. To swap a field for one of a different
 type, such as a `flow` with a new `uBC` function, use `sim = WaterLily.setproperties(sim; flow)`, which does not copy the arrays.
+The `Simulation` keeps the time in `sim.clock`, a [`Clock`](@ref) that `sim_step!` replaces after each step.
 
 See the repository [WaterLily-Examples](https://github.com/WaterLily-jl/WaterLily-Examples) for more examples.
 """
@@ -121,7 +119,7 @@ mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, 
     flow :: F
     body :: B
     pois :: P
-    clock :: C # time
+    clock :: C
     function Simulation(dims::NTuple{N}, uBC, L::Number;
                         Δt=0.25, ν=0., g=nothing, U=nothing, ϵ=1, perdir=(),
                         u0=nothing, uλ=nothing, exitBC=false, λ=quick, body::AbstractBody=NoBody(),

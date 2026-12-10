@@ -135,5 +135,5 @@ end
     uθ(r) = r<R₁ ? Ω*r : r>R₂ ? 0.0 : Ω*R₁^2*(R₂^2/r-r)/(R₂^2-R₁^2)
     apply!((i,x)->(ξ = x-c; r = √sum(abs2,ξ); (i==1 ? -ξ[2] : ξ[1])*uθ(r)/r), sim.flow.u)
     copyto!(sim.flow.u⁰, sim.flow.u) # steady
-    @test WaterLily.total_moment(c, sim.flow, inner, sim.ϵ; t=0, Δt=sim.clock.Δt⁰)[1] ≈ 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) rtol=0.02 # minus the moment on the inner cylinder
+    @test WaterLily.total_moment(c, sim.flow, inner, 0, sim.clock.Δt⁰, sim.ϵ)[1] ≈ 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) rtol=0.02 # minus the moment on the inner cylinder
 end
