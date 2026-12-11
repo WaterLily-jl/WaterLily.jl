@@ -50,6 +50,25 @@ function check_fn(f::Function,N,T,nargs)
 end
 xtargs(::Val{2},N,T) = (zeros(SVector{N,T}),)
 xtargs(::Val{3},N,T) = (zeros(SVector{N,T}),zero(T))
+
+"""
+    Clock{T,Tt}
+
+Time of a simulation: `t` (current time, accumulated in `Tt = promote_type(Float64,T)`), `it` (number of
+time steps taken), `Δt` (size of the next time step) and `Δt⁰` (size of the last one), with `T` the element
+type of the flow. A `Clock` is immutable: `tick(clock,Δt)` returns the clock after one more step, with `Δt`
+the size of the step after it, and `time(clock)` returns `t` converted to `T`.
+"""
+struct Clock{T,Tt}
+    t  :: Tt  # current time, accumulated in promote_type(Float64,T)
+    it :: Int # number of time steps taken
+    Δt :: T   # next time step
+    Δt⁰:: T   # last time step
+end
+Clock(Δt::T) where T = Clock(zero(promote_type(Float64,T)),0,Δt,Δt)
+tick(c::Clock{T},Δt) where T = Clock(c.t+c.Δt,c.it+1,convert(T,Δt),c.Δt)
+time(c::Clock{T}) where T = convert(T,c.t)
+
 """
     Simulation(dims::NTuple, uBC::Union{NTuple,Function}, L::Number;
                U=nothing, Δt=0.25, ν=0., ϵ=1, g=nothing,
@@ -81,7 +100,6 @@ Constructor for a WaterLily.jl simulation:
   - `T`: Array element type.
   - `mem`: memory location. `Array`, `CuArray`, `ROCm` to run on CPU, NVIDIA, or AMD devices, respectively.
   - `flow_ctor`: Factory callable `(dims, uBC; kw...) -> AbstractFlow` to substitute a custom flow type.
-        The callable receives all standard keyword arguments forwarded from this constructor.
         Used by downstream packages (e.g. LilyPad.jl) to inject a custom `AbstractFlow` subtype.
   - `pois_ctor`: Factory callable `flow -> AbstractPoisson` to substitute a custom Poisson solver.
         Called after `flow_ctor` with the constructed flow as argument.
@@ -90,16 +108,18 @@ Constructor for a WaterLily.jl simulation:
 The `Simulation` type is parametric in the types of its fields, so a field can only be reassigned in place
 (e.g. `sim.body = setmap(sim.body; θ)`) with a value of the same type. To swap a field for one of a different
 type, such as a `flow` with a new `uBC` function, use `sim = WaterLily.setproperties(sim; flow)`, which does not copy the arrays.
+The `Simulation` keeps the time in `sim.clock`, a [`Clock`](@ref) that `sim_step!` replaces after each step.
 
 See the repository [WaterLily-Examples](https://github.com/WaterLily-jl/WaterLily-Examples) for more examples.
 """
-mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, TU<:Number, TL<:Number, Tϵ<:Number} <: AbstractSimulation
+mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, TU<:Number, TL<:Number, Tϵ<:Number, C<:Clock} <: AbstractSimulation
     U :: TU # velocity scale
     L :: TL # length scale
     ϵ :: Tϵ # kernel width
     flow :: F
     body :: B
     pois :: P
+    clock :: C
     function Simulation(dims::NTuple{N}, uBC, L::Number;
                         Δt=0.25, ν=0., g=nothing, U=nothing, ϵ=1, perdir=(),
                         u0=nothing, uλ=nothing, exitBC=false, λ=quick, body::AbstractBody=NoBody(),
@@ -110,21 +130,26 @@ mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, 
         isnothing(U) && (U = √sum(abs2,uBC))
         u0 = ic_kwarg(u0, uλ)
         check_fn(uBC,N,T,3); check_fn(g,N,T,3); check_fn(u0,N,T,2)
-        flow = flow_ctor(dims,uBC;u0,Δt,ν,g,λ,T,mem,perdir,exitBC)
+        flow = flow_ctor(dims,uBC;u0,ν,g,λ,T,mem,perdir,exitBC)
         measure!(flow,body;ϵ)
-        Simulation(U,L,ϵ,flow,body,pois_ctor(flow))
+        Simulation(U,L,ϵ,flow,body,pois_ctor(flow),Clock(T(Δt)))
     end
     # field-wise constructor: lets `setproperties(sim; flow)` swap a field for one of a different type
-    Simulation(U::Number,L::Number,ϵ::Number,flow::AbstractFlow,body::AbstractBody,pois::AbstractPoisson) =
-        new{typeof(flow),typeof(body),typeof(pois),typeof(U),typeof(L),typeof(ϵ)}(U,L,ϵ,flow,body,pois)
+    Simulation(U::Number,L::Number,ϵ::Number,flow::AbstractFlow,body::AbstractBody,pois::AbstractPoisson,clock::Clock) =
+        new{typeof(flow),typeof(body),typeof(pois),typeof(U),typeof(L),typeof(ϵ),typeof(clock)}(U,L,ϵ,flow,body,pois,clock)
 end
 
-time(sim::AbstractSimulation) = time(sim.flow)
+"""
+    time(sim::AbstractSimulation)
+
+Current simulation time, converted to the element type of the flow (`sim.clock.t` holds it in `promote_type(Float64,T)`).
+"""
+time(sim::AbstractSimulation) = time(sim.clock)
 """
     sim_time(sim::AbstractSimulation)
 
 Return the current dimensionless time of the simulation `tU/L`
-where `t=sum(Δt)`, and `U`,`L` are the simulation velocity and length
+where `t` is the flow time, and `U`,`L` are the simulation velocity and length
 scales.
 """
 sim_time(sim::AbstractSimulation) = time(sim)*sim.U/sim.L
@@ -140,23 +165,25 @@ Keyword arguments of `udf` are passed through `sim_step!`, while `poisson_kwargs
 """
 function sim_step!(sim::AbstractSimulation,t_end;remeasure=true,max_steps=typemax(Int),verbose=false,
         udf=nothing,poisson_kwargs=(;),kwargs...)
-    steps₀ = length(sim.flow.Δt)
-    while sim_time(sim) < t_end && length(sim.flow.Δt) - steps₀ < max_steps
+    it₀ = sim.clock.it
+    while sim_time(sim) < t_end && sim.clock.it - it₀ < max_steps
         sim_step!(sim; remeasure, udf, poisson_kwargs, kwargs...)
         verbose && sim_info(sim)
     end
 end
 function sim_step!(sim::AbstractSimulation;remeasure=true,udf=nothing,poisson_kwargs=(;),kwargs...)
     remeasure && measure!(sim)
-    mom_step!(sim.flow, sim.pois; udf, poisson_kwargs, kwargs...)
+    Δt = mom_step!(sim.flow, sim.pois, sim.clock.t, sim.clock.Δt; udf, poisson_kwargs, kwargs...)
+    sim.clock = tick(sim.clock, Δt)
+    nothing
 end
 
 """
-    measure!(sim::AbstractSimulation,t=sum(sim.flow.Δt))
+    measure!(sim::AbstractSimulation,t=time(sim)+sim.clock.Δt)
 
-Measure a dynamic `body` to update the `flow` and `pois` coefficients.
+Measure a dynamic `body` to update the `flow` and `pois` coefficients. The default `t` is the end of the next time step.
 """
-function measure!(sim::AbstractSimulation,t=sum(sim.flow.Δt))
+function measure!(sim::AbstractSimulation,t=time(sim)+sim.clock.Δt)
     measure!(sim.flow,sim.body;t,ϵ=sim.ϵ)
     update!(sim.pois)
 end
@@ -165,7 +192,7 @@ end
     sim_info(sim::AbstractSimulation)
 Prints information on the current state of a simulation.
 """
-sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim) sim.flow.Δt[end]
+sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim) sim.clock.Δt
 
 """
     perturb!(sim::AbstractSimulation; noise=0.1)

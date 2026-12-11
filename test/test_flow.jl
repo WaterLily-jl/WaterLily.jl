@@ -78,7 +78,7 @@
     N = (2^4, 2^4)
     for mem ∈ arrays
         a = Flow(N, U; mem, T=Float32)
-        mom_step!(a, MultiLevelPoisson(a.p,a.μ₀,a.σ))
+        @test mom_step!(a, MultiLevelPoisson(a.p,a.μ₀,a.σ), 0, 0.25) == WaterLily.CFL(a)
         @test L₂(a.u[:,:,1].-U[1]) < 2e-5
         @test L₂(a.u[:,:,2].-U[2]) < 1e-5
     end
@@ -222,7 +222,7 @@ end
         # anti-phase pair: no net dilatation, so the flux between them is exactly dA₁/dt
         sim = Simulation((128,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,
                          body=circle(SA_F32[32,32],s)+circle(SA_F32[96,32],t->√(2-s(t)^2)))
-        foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim.flow)
+        foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim)
         @test sum(@view sim.flow.u[66,2:65,1]) ≈ 2Float32(π)*R^2*s(t)*ṡ(t) rtol=0.01
     end
 end

@@ -88,10 +88,10 @@ import WaterLily: ×
         # temporal averages
         T = Float32
         sim = make_bl_flow(; T, mem=f)
-        meanflow = MeanFlow(sim.flow; uu_stats=true)
+        meanflow = MeanFlow(sim; uu_stats=true)
         for t in range(0,10;step=0.1)
             sim_step!(sim, t)
-            WaterLily.update!(meanflow, sim.flow) # CUDA 6.5 also exports an update!
+            WaterLily.update!(meanflow, sim) # CUDA 6.5 also exports an update!
         end
         @test all(isapprox.(Array(sim.flow.u), Array(meanflow.U); atol=√eps(T))) # can't broadcast isapprox for GPUArrays...
         @test all(isapprox.(Array(sim.flow.p), Array(meanflow.P); atol=√eps(T)))
@@ -105,7 +105,7 @@ import WaterLily: ×
                 Array(τ)[:,:,i,j]; atol=√eps(T))
             )
         end
-        @test WaterLily.time(sim.flow) == WaterLily.time(meanflow)
+        @test WaterLily.time(sim) == WaterLily.time(meanflow)
         WaterLily.reset!(meanflow)
         @test all(meanflow.U .== zero(T))
         @test all(meanflow.P .== zero(T))
@@ -135,5 +135,5 @@ end
     uθ(r) = r<R₁ ? Ω*r : r>R₂ ? 0.0 : Ω*R₁^2*(R₂^2/r-r)/(R₂^2-R₁^2)
     apply!((i,x)->(ξ = x-c; r = √sum(abs2,ξ); (i==1 ? -ξ[2] : ξ[1])*uθ(r)/r), sim.flow.u)
     copyto!(sim.flow.u⁰, sim.flow.u) # steady
-    @test WaterLily.total_moment(c, sim.flow, inner, sim.ϵ)[1] ≈ 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) rtol=0.02 # minus the moment on the inner cylinder
+    @test WaterLily.total_moment(c, sim.flow, inner, 0, sim.clock.Δt⁰, sim.ϵ)[1] ≈ 4π*ν*Ω*R₁^2*R₂^2/(R₂^2-R₁^2) rtol=0.02 # minus the moment on the inner cylinder
 end

@@ -2,6 +2,7 @@
 
 ## v1.13
 
+- **The `Simulation` keeps the time** in `sim.clock`, an immutable `Clock` with `t`, `it`, `Δt` (next step) and `Δt⁰` (last step), replacing `flow.Δt::Vector`: `sim.flow.Δt[end]` is `sim.clock.Δt` and `sum(sim.flow.Δt[1:end-1])` is `sim.clock.t`. `mom_step!` returns the next step, and the flow-level functions that need the time take it as an argument. JLD2 checkpoints are saved from the `Simulation` and older files no longer load. Companion PRs: BiotSavartBCs 1.3, WaterLilyMeshBodies 0.3, LilyPad, ParametricBodies, Pathlines, CoupledSimulations and WaterLily-Examples ([#426](https://github.com/WaterLily-jl/WaterLily.jl/pull/426)).
 - **Momentum-balance forces**: `total_force` and `total_moment` now sum the momentum the body gives the control volume within `sim.ϵ` of the body. This greatly improves the viscous force accounting and ensures consistent solving and measurement of the flow.
 - **Closed pressure integrals**: `pressure_force` and `pressure_moment` now sum the pressure term `μ₀∇p` over the faces, so a uniform pressure gives exactly zero (#369).
 - **Viscous integrals**: Deprecation warning for `viscous_force` and `viscous_moment` since they are now defined as the difference of `total` and `pressure`, which should be called seprately instead.

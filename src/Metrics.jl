@@ -148,9 +148,9 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 
 Compute the pressure force on an immersed body.
 """
-pressure_force(sim) = pressure_force(sim.flow,sim.body,sim.ϵ)
-pressure_force(flow::AbstractFlow,body,ϵ=1) = pressure_force(flow.p,flow.f,body,time(flow),ϵ)
-function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
+pressure_force(flow::AbstractFlow,body,t=0,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
+function pressure_force(p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
     fill!(df,zero(T)); R = bbox(body,inside(p))
     @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p)) over I ∈ R
     sumdims(df)
@@ -171,10 +171,10 @@ Rate-of-strain tensor.
 
 Deprecated: Computes `total_force - pressure_force`. Call them separately instead.
 """
-viscous_force(sim) = viscous_force(sim.flow,sim.body,sim.ϵ)
-function viscous_force(flow,body,ϵ=1)
+viscous_force(sim) = viscous_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function viscous_force(flow,body,t,Δt,ϵ=1)
     Base.depwarn("`viscous_force = total_force - pressure_force`. Call them seperately instead.",:viscous_force)
-    total_force(flow,body,ϵ)-pressure_force(flow,body,ϵ)
+    total_force(flow,body,t,Δt,ϵ)-pressure_force(flow,body,t,ϵ)
 end
 
 """
@@ -188,12 +188,14 @@ Total stress tensor (pressure and viscous) acting on the body surface, so that `
     total_force(sim)
 
 Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
+The `flow` form, `total_force(flow,body,t,Δt,ϵ=1)`, needs the time `t` and the last time step `Δt`,
+which took `flow.u⁰` to `flow.u`.
 """
-total_force(sim) = total_force(sim.flow,sim.body,sim.ϵ)
-total_force(flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ)))
-function body_momentum!(a,body,ϵ,x₀=nothing)
+total_force(sim) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+total_force(flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ)))
+function body_momentum!(a,body,t,Δt,ϵ,x₀=nothing)
     T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
-    ϵ,t,Δt,g = T(ϵ),time(a),a.Δt[max(end-1,1)],acceleration(a.g,a.uBC)
+    ϵ,t,Δt,g = T(ϵ),T(t),T(Δt),acceleration(a.g,a.uBC)
     moving = Val(any(!iszero,a.V))
     @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
     R
@@ -229,9 +231,9 @@ using LinearAlgebra: cross
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
 """
-pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,sim.ϵ)
-pressure_moment(x₀,flow::AbstractFlow,body,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,time(flow),ϵ)
-function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,t=0,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
+function pressure_moment(x₀,p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
     fill!(df,zero(T)); x₀ = T.(x₀); R = bbox(body,inside(p))
     @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p))) over I ∈ R
     sumdims(df)
@@ -242,10 +244,10 @@ end
 
 Deprecated: `viscous_moment = total_moment - pressure_moment`. Call them seperately instead.
 """
-viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,sim.ϵ)
-function viscous_moment(x₀,flow,body,ϵ=1)
+viscous_moment(x₀,sim) = viscous_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function viscous_moment(x₀,flow,body,t,Δt,ϵ=1)
     Base.depwarn("`viscous_moment = total_moment - pressure_moment`. Call them seperately instead.",:viscous_moment)
-    total_moment(x₀,flow,body,ϵ)-pressure_moment(x₀,flow,body,ϵ)
+    total_moment(x₀,flow,body,t,Δt,ϵ)-pressure_moment(x₀,flow,body,t,ϵ)
 end
 
 """
@@ -253,17 +255,17 @@ end
 
 Compute the total moment on an immersed body relative to point x₀.
 """
-total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,sim.ϵ)
-total_moment(x₀,flow,body,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,ϵ,eltype(flow.p).(x₀))))
+total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+total_moment(x₀,flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ,eltype(flow.p).(x₀))))
 
 """
     total_force_and_moment(x₀,sim)
 
 Compute the total force and the total moment relative to point x₀.
 """
-total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,sim.ϵ)
-function total_force_and_moment(x₀,flow,body,ϵ=1)
-    R = body_momentum!(flow,body,ϵ); F = -sumdims(boxed(flow.f,R))
+total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
+function total_force_and_moment(x₀,flow,body,t,Δt,ϵ=1)
+    R = body_momentum!(flow,body,t,Δt,ϵ); F = -sumdims(boxed(flow.f,R))
     lever!(flow.f,R,eltype(flow.p).(x₀))
     F,-sumdims(boxed(flow.f,R))
 end
@@ -272,6 +274,7 @@ end
     MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf<:AbstractArray{T}}
 
 Holds temporal averages of pressure, velocity, and squared-velocity tensor.
+Build it with `MeanFlow(sim)`, `MeanFlow(flow; t_init)` or `MeanFlow(N; mem, T)`, and update it with `update!(meanflow, sim)`.
 """
 struct MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf}
     P :: Sf # pressure scalar field
@@ -279,7 +282,7 @@ struct MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf}
     UU :: Mf # squared-velocity tensor, u⊗u
     t :: Vector{T} # time steps vector
     uu_stats :: Bool # flag to compute UU on-the-fly temporal averages
-    function MeanFlow(flow::AbstractFlow{D,T}; t_init=time(flow), uu_stats=false) where {D,T}
+    function MeanFlow(flow::AbstractFlow{D,T}; t_init, uu_stats=false) where {D,T}
         b = get_backend(flow.u)
         P = zeros_on(b, T, size(flow.p))
         U = zeros_on(b, T, size(flow.u))
@@ -295,6 +298,8 @@ struct MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf}
     end
 end
 
+MeanFlow(sim::AbstractSimulation; t_init=time(sim), kwargs...) = MeanFlow(sim.flow; t_init, kwargs...)
+
 time(meanflow::MeanFlow) = meanflow.t[end]-meanflow.t[1]
 
 function reset!(meanflow::MeanFlow; t_init=0.0)
@@ -304,8 +309,9 @@ function reset!(meanflow::MeanFlow; t_init=0.0)
     push!(meanflow.t, t_init)
 end
 
-function update!(meanflow::MeanFlow, flow::AbstractFlow)
-    dt = time(flow) - meanflow.t[end]
+update!(meanflow::MeanFlow, sim::AbstractSimulation) = update!(meanflow, sim.flow, time(sim))
+function update!(meanflow::MeanFlow, flow::AbstractFlow, t)
+    dt = t - meanflow.t[end]
     ε = dt / (dt + time(meanflow) + eps(eltype(flow.p)))
     length(meanflow.t) == 1 && (ε = 1) # if it's the first update, we just take the instantaneous flow field
     @loop meanflow.P[I] = ε * flow.p[I] + (1 - ε) * meanflow.P[I] over I in CartesianIndices(flow.p)
