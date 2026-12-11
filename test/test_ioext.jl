@@ -2,16 +2,36 @@ using ReadVTK, WriteVTK, JLD2
 
 function sphere_sim(radius = 8; D=2, mem=Array, exitBC=false)
     body = AutoBody((x,t)-> √sum(abs2,x .- (2radius+1.5)) - radius)
-    D==2 && Simulation(radius.*(6,4),(1,0),radius; body, ν=radius/250, T=Float32, mem, exitBC)
-    Simulation(radius.*(6,4,1),(1,0,0),radius; body, ν=radius/250, T=Float32, mem, exitBC)
+    Simulation(radius.*(6,4,1)[1:D],(1,0,0)[1:D],radius; body, ν=radius/250, T=Float32, mem, exitBC)
 end
 @testset "VTKExt.jl" begin
     for D ∈ [2,3], mem ∈ arrays
         # make a simulation
         sim = sphere_sim(;D,mem);
-        # make a vtk writer
-        wr = vtkWriter("test_vtk_reader_$D";dir="TEST_DIR")
+        # make a vtk writer, also writing the pressure at the cell corners to check the layout
+        pc(sim) = Array(sim.flow.p)
+        wr = vtkWriter("test_vtk_reader_$D";dir="TEST_DIR",attrib=merge(default_attrib(),Dict("pc"=>pc=>:corner)))
         sim_step!(sim,1); save!(wr, sim); close(wr)
+        # fields are cell data, and point data padded with NaN to N+1 points at the corners
+        vtk = VTKFile("TEST_DIR/test_vtk_reader_$(D)_000000.vti")
+        @test issubset(("Pressure","Velocity"), keys(get_cell_data(vtk)))
+        pts = WaterLily.squeeze(get_data_reshaped(get_point_data(vtk)["pc"]))
+        @test pts[CartesianIndices(sim.flow.p)] == pc(sim) && count(isnan,pts) == length(pts)-length(sim.flow.p)
+        # elsewhere fields, or each of their components, are interpolated to the cell centers, exactly for a linear one
+        f(x) = sum(k*x[k] for k in 1:D)
+        lin(at) = sim -> [f(loc(0,I,Float32)+SVector(WaterLily.stagger(l,D,Float32))) for I in CartesianIndices(sim.flow.p), l in (at isa AbstractArray ? at : fill(at))]
+        tensor(sim) = [Float32(10i+j) for I in CartesianIndices(sim.flow.p), i in 1:D, j in 1:D]
+        ats = ((:face,1),(:edge,1),CartesianIndex(1,2),CartesianIndices((D,D)),[(:edge,i) for i in 1:D])
+        wr = vtkWriter("test_vtk_at_$D";dir="TEST_DIR",attrib=Dict("t"=>tensor,("f$k"=>(lin(at)=>at) for (k,at) in enumerate(ats))...))
+        save!(wr, sim); close(wr)
+        data = get_cell_data(VTKFile("TEST_DIR/test_vtk_at_$(D)_000000.vti"))
+        for k in eachindex(ats)
+            fk = reshape(get_data(data["f$k"]),:,length(sim.flow.p)) # components × cells
+            @test all(fk[c,LinearIndices(sim.flow.p)[I]] ≈ f(loc(0,I,Float32)) for c in axes(fk,1), I in inside(sim.flow.p))
+        end
+        @test get_data(data["t"])[:,1] == Float32[10i+j for i in 1:D for j in 1:D] # tensors are row-major
+        @test_throws ArgumentError save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>pc=>:middle)), sim)
+        @test_throws DimensionMismatch save!(vtkWriter("test_vtk_bad";dir="TEST_DIR",attrib=Dict("b"=>tensor=>CartesianIndices((D,)))), sim)
 
         # re start the sim from a paraview file
         restart = sphere_sim(;D,mem);
@@ -24,9 +44,16 @@ end
         @test sim.flow.Δt[end] == restart.flow.Δt[end]
         @test abs(sim_time(sim)-sim_time(restart))<1e-3
 
+        # re start from the point data of older versions
+        vtk = vtk_grid("TEST_DIR/test_vtk_old_$D", [1:n for n in size(sim.flow.p)]...)
+        vtk["Pressure"] = Array(sim.flow.p); vtk["Velocity"] = permutedims(Array(sim.flow.u),[D+1,1:D...])
+        pvd = paraview_collection("test_vtk_old_$D"); pvd[sim_time(sim)] = vtk; vtk_save(pvd)
+        restart = sphere_sim(;D,mem); load!(restart; fname="test_vtk_old_$D.pvd")
+        @test all(sim.flow.p .== restart.flow.p) && all(sim.flow.u .== restart.flow.u)
+
         # clean-up
         @test_nowarn rm("TEST_DIR",recursive=true)
-        @test_nowarn rm("test_vtk_reader_$D.pvd")
+        @test_nowarn rm("test_vtk_reader_$D.pvd"); @test_nowarn rm("test_vtk_old_$D.pvd")
     end
 end
 
