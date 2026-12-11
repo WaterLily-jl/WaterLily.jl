@@ -227,6 +227,30 @@ end
     end
 end
 
+@testset "Body on a domain boundary" begin
+    # δv: a face zeroed by a body in a periodic direction is solid, only `BC!`'s domain faces take the opposite value
+    L = ones(Float32,6,6,2); L[2,3,1] = 0; L[3,3,1] = 0.5f0; I = CartesianIndex(2,3)
+    @test WaterLily.δv(L,I) ≈ 0.25f0 && WaterLily.δv(L,I,(1,)) ≈ 0.375f0 && WaterLily.δv(L,I,(2,)) ≈ 0.25f0
+    for f ∈ arrays, perdir ∈ ((1,),())
+        # BDIM! reads the ghosts of a.f through μddn: they must not hold what conv_diff! left there or in the wall-normal faces
+        a = Flow((8,8),(1,0);perdir,mem=f,T=Float32)
+        r,ghosts = rand(Float32,size(a.f)),zeros(Float32,size(a.f)); ghosts[[1,end],:,:] .= 1
+        ghosts[:,[1,end],:] .= 1; ghosts[:,2,2] .= 1; isempty(perdir) && (ghosts[2,:,1] .= 1)
+        copyto!(a.u⁰,rand(Float32,size(a.u))); copyto!(a.μ₁,rand(Float32,size(a.μ₁)))
+        BDIM(r) = (copyto!(a.f,r); fill!(a.u,0); WaterLily.BDIM!(a); Array(a.u))
+        @test BDIM(r) == BDIM(r .+ ghosts)
+    end
+    # a deforming circle in a stream gives the same flow on the periodic boundary and 32 cells from it
+    R,ε,Tc = 8.,0.25,64.; s(t) = 1-ε*(1-cospi(2t/Tc)); circle(c) = AutoBody((x,t)->√(x'*x)-R,(x,t)->(x .- c)/s(t))
+    u = map((1.5,33.5)) do cx
+        body = circle(SA[cx,30.5])+circle(SA[cx+64,30.5])
+        sim = Simulation((64,64),(1,0),2R;ν=2R/250,T=Float64,body,perdir=(1,))
+        foreach(_->sim_step!(sim;poisson_kwargs=(tol=1e-10,itmx=200)),1:20)
+        sim.flow.u[2:end-1,2:end-1,:]
+    end
+    @test circshift(u[1],(32,0,0)) ≈ u[2] atol=1e-8
+end
+
 @testset "Update uBC with setproperties" begin
     swap!(sim,uBC) = (sim.flow = WaterLily.setproperties(sim.flow; uBC); nothing)
     for f ∈ arrays
