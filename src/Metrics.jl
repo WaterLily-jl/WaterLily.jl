@@ -269,33 +269,56 @@ function total_force_and_moment(x₀,flow,body,ϵ=1)
 end
 
 """
+    sym(i,j,D)
+
+Index of the component `(i,j)` of a symmetric `D×D` tensor stored packed in its `D(D+1)/2`
+distinct components, row by row over `j ≥ i`: `(1,1),(1,2),…,(1,D),(2,2),…,(D,D)`. Symmetric
+in `i` and `j`, and `sym(1,k,D) == k`.
+"""
+sym(i,j,D) = i ≤ j ? (i-1)*D - (i-1)*i÷2 + j : sym(j,i,D)
+
+"""
     MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf<:AbstractArray{T}}
 
 Holds temporal averages of pressure, velocity, and squared-velocity tensor.
+
+With `uu_stats=true`, `UU` holds the mean of ``u_i u_j`` packed in its `D(D+1)/2` distinct
+components: the `(i,j)` component is `UU[I,WaterLily.sym(i,j,D)]`, at the location
+[`uu_at`](@ref)`(i,j)` of cell `I`. The lowest layer of ghost cells of `UU` is not filled.
 """
 struct MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf}
     P :: Sf # pressure scalar field
     U :: Vf # velocity vector field
-    UU :: Mf # squared-velocity tensor, u⊗u
+    UU :: Mf # squared-velocity tensor, u⊗u, packed symmetric
     t :: Vector{T} # time steps vector
     uu_stats :: Bool # flag to compute UU on-the-fly temporal averages
     function MeanFlow(flow::AbstractFlow{D,T}; t_init=time(flow), uu_stats=false) where {D,T}
         b = get_backend(flow.u)
         P = zeros_on(b, T, size(flow.p))
         U = zeros_on(b, T, size(flow.u))
-        UU = uu_stats ? zeros_on(b, T, (size(flow.p)..., D, D)) : nothing
+        UU = uu_stats ? zeros_on(b, T, (size(flow.p)..., D*(D+1)÷2)) : nothing
         new{T,typeof(P),typeof(U),typeof(UU)}(P,U,UU,T[t_init],uu_stats)
     end
     function MeanFlow(N::NTuple{D}; mem=Array, T=Float32, t_init=0, uu_stats=false) where {D}
         Ng, b = N .+ 2, get_backend(mem([zero(T)]))
         P = zeros_on(b, T, Ng)
         U = zeros_on(b, T, (Ng..., D))
-        UU = uu_stats ? zeros_on(b, T, (Ng..., D, D)) : nothing
+        UU = uu_stats ? zeros_on(b, T, (Ng..., D*(D+1)÷2)) : nothing
         new{T,typeof(P),typeof(U),typeof(UU)}(P,U,UU,T[t_init],uu_stats)
     end
 end
 
 time(meanflow::MeanFlow) = meanflow.t[end]-meanflow.t[1]
+
+"""
+    uu_at(i,j)
+
+Location (see [`stagger`](@ref)) of the `(i,j)` component of `MeanFlow.UU` and of the Reynolds
+stresses: face `i` on the diagonal, otherwise the edge along the third axis, where `uᵢ` and `uⱼ`
+are averaged to second order (the corner in 2D, the location of `curl`).
+"""
+uu_at(i,j) = i==j ? (:face,i) : (:edge,6-i-j)
+@inline uᵢuⱼ(i,j,I,u) = i==j ? u[I,i]^2 : (u[I,i]+u[I-δ(j,I),i])*(u[I,j]+u[I-δ(i,I),j])/4
 
 function reset!(meanflow::MeanFlow; t_init=0.0)
     fill!(meanflow.P, 0); fill!(meanflow.U, 0)
@@ -311,21 +334,33 @@ function update!(meanflow::MeanFlow, flow::AbstractFlow)
     @loop meanflow.P[I] = ε * flow.p[I] + (1 - ε) * meanflow.P[I] over I in CartesianIndices(flow.p)
     @loop meanflow.U[Ii] = ε * flow.u[Ii] + (1 - ε) * meanflow.U[Ii] over Ii in CartesianIndices(flow.u)
     if meanflow.uu_stats
-        for i in 1:ndims(flow.p), j in 1:ndims(flow.p)
-            @loop meanflow.UU[I,i,j] = ε * (flow.u[I,i] .* flow.u[I,j]) + (1 - ε) * meanflow.UU[I,i,j] over I in CartesianIndices(flow.p)
+        D = ndims(flow.p)
+        for i in 1:D, j in i:D
+            k = sym(i,j,D)
+            @loop meanflow.UU[I,k] = ε * uᵢuⱼ(i,j,I,flow.u) + (1 - ε) * meanflow.UU[I,k] over I in CartesianIndices(map(n -> 2:n, size(flow.p)))
         end
     end
     push!(meanflow.t, meanflow.t[end] + dt)
 end
 
-uu!(τ,a::MeanFlow) = for i in 1:ndims(a.P), j in 1:ndims(a.P)
-    @loop τ[I,i,j] = a.UU[I,i,j] - a.U[I,i] * a.U[I,j] over I in CartesianIndices(a.P)
+"""
+    uu!(τ,a::MeanFlow)
+    uu(a::MeanFlow)
+
+Reynolds stresses `⟨uᵢuⱼ⟩ - ⟨uᵢ⟩⟨uⱼ⟩` of a `MeanFlow` with `uu_stats=true`, packed as its
+`UU`: the `(i,j)` component is `τ[I,WaterLily.sym(i,j,D)]`, at [`uu_at`](@ref)`(i,j)`. `uu!` fills
+`τ`, an array of the size of `a.UU`, and `uu` allocates it.
+"""
+function uu!(τ,a::MeanFlow)
+    size(τ) == size(a.UU) || throw(DimensionMismatch("τ has size $(size(τ)), but the packed a.UU has size $(size(a.UU))"))
+    D = ndims(a.P)
+    for i in 1:D, j in i:D
+        k = sym(i,j,D)
+        @loop τ[I,k] = a.UU[I,k] - uᵢuⱼ(i,j,I,a.U) over I in CartesianIndices(map(n -> 2:n, size(a.P)))
+    end
+    τ
 end
-function uu(a::MeanFlow)
-    τ = zeros_on(get_backend(a.UU), eltype(a.UU), size(a.UU))
-    uu!(τ,a)
-    return τ
-end
+uu(a::MeanFlow) = uu!(zeros_on(get_backend(a.UU), eltype(a.UU), size(a.UU)), a)
 
 function copy!(a::AbstractFlow, b::MeanFlow)
     a.u .= b.U
