@@ -128,7 +128,8 @@ end
     for f ∈ arrays
         sim,TGV = TGVsim(f,T=Float32); ue=copy(sim.flow.u) |> Array
         sim_step!(sim,π/100)
-        apply!((i,x)->TGV(i,x,WaterLily.time(sim),2π/sim.L,sim.flow.ν),ue)
+        t,κ,ν = WaterLily.time(sim),2π/sim.L,sim.flow.ν # capture scalars, not `sim`: CPU kernels are compiled from KernelAbstractions 0.10 and need isbits closures
+        apply!((i,x)->TGV(i,x,t,κ,ν),ue)
         u = sim.flow.u |> Array
         @test WaterLily.L₂(u[:,:,1].-ue[:,:,1]) < 1e-4 &&
               WaterLily.L₂(u[:,:,2].-ue[:,:,2]) < 1e-4
@@ -192,6 +193,7 @@ end
             body=AutoBody((x,t)->√sum(abs2,x .-H*radius)-radius))
         sim = make_accel_circle(); sim_step!(sim)
         @test isapprox(WaterLily.pressure_force(sim)/(π*sim.L^2),[-1,0],atol=0.04)
+        @test isapprox(WaterLily.total_force(sim)/(π*sim.L^2),[-1,0],atol=0.04) # g and ∂u/∂t terms
         @test GPUArrays.@allowscalar maximum(sim.flow.u)/sim.flow.u[2,2,1] > 1.91 # ≈ 2U
         foreach(i->sim_step!(sim),1:3)
         @test all(sim.pois.n .≤ 2)
@@ -209,10 +211,14 @@ end
     R,ε,Tc = 8f0,0.25f0,64f0; s(t) = 1-ε*(1-cospi(2t/Tc)); ṡ(t) = -2ε*Float32(π)/Tc*sinpi(2t/Tc)
     circle(c,s) = AutoBody((x,t)->√(x'*x)-R,(x,t)->(x .- c)/s(t))
     for f ∈ arrays
-        # single body: the net dilatation is absorbed by the solved rows only
-        sim = Simulation((64,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,body=circle(SA_F32[32,32],s))
+        # single body on the y=0 slip wall: the net dilatation is absorbed by the solved rows only, and
+        # the wall face zeroed by BC! must not count as solid in δv, or it leaves a source along the wall
+        sim = Simulation((64,32),(0,0),2R;ν=2R/250,T=Float32,mem=f,body=circle(SA_F32[32,0],s))
         foreach(_->sim_step!(sim),1:8); p = sim.pois.levels[1]; WaterLily.residual!(p)
         @test maximum(abs,p.r .* (p.iD .== 0)) == 0 && abs(sum(p.r)) < 1f-6sum(abs,p.r)
+        u,μ₀ = Array(sim.flow.u),Array(sim.flow.μ₀)
+        fluid(i) = μ₀[i,2,1]==μ₀[i+1,2,1]==μ₀[i,3,2]==1
+        @test maximum(i->fluid(i) ? abs(WaterLily.div(CartesianIndex(i,2),u)) : 0f0, 2:65) < 2f-3 # solver tol
         # anti-phase pair: no net dilatation, so the flux between them is exactly dA₁/dt
         sim = Simulation((128,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,
                          body=circle(SA_F32[32,32],s)+circle(SA_F32[96,32],t->√(2-s(t)^2)))
@@ -231,5 +237,12 @@ end
         @test all(Array(sim.flow.u)[2,2:end-1,1] .== 2) # BC! uses the new uBC
         swap!(sim,(3,0)) # Int tuple must be converted to the flow's eltype
         @test sim.flow.uBC === (3f0,0f0)
+        # a uBC function changes the type of the flow: swap it into a new Simulation instead
+        flow = WaterLily.setproperties(sim.flow; uBC=(i,x,t)->i==1 ? 4f0 : 0f0)
+        @test_throws MethodError (sim.flow = flow)
+        sim2 = WaterLily.setproperties(sim; flow)
+        @test sim2.flow.u === sim.flow.u && sim2.pois === sim.pois # fields are not copied
+        sim_step!(sim2)
+        @test all(Array(sim2.flow.u)[2,2:end-1,1] .== 4) # BC! uses the new uBC
     end
 end

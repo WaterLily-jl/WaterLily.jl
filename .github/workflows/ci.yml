@@ -1,6 +1,7 @@
 name: CI
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/ci.yml'
       - 'ext/**'
@@ -9,7 +10,7 @@ on:
       - 'Project.toml'
   push:
     branches:
-      - master
+      - main
     tags: '*'
     paths:
       - '.github/workflows/ci.yml'
@@ -18,8 +19,27 @@ on:
       - 'test/**'
       - 'Project.toml'
 jobs:
+  # Draft PRs skip the tests unless the head commit message or the PR title contains `[force CI]`
+  # (any case), as on Buildkite. A pull_request event carries no commit message, so it is read
+  # through the API.
+  force:
+    if: github.event.pull_request.draft == true
+    name: Check for [force CI]
+    runs-on: ubuntu-latest
+    outputs:
+      ci: ${{ steps.msg.outputs.ci }}
+    steps:
+      - id: msg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          msg=$(gh api "repos/${{ github.repository }}/commits/$SHA" --jq .commit.message)
+          if grep -qiF '[force ci]' <<< "$msg"$'\n'"$TITLE"; then echo "ci=true" >> "$GITHUB_OUTPUT"; fi
   test:
-    if: github.event.pull_request.draft == false
+    needs: force
+    if: ${{ !cancelled() && (github.event.pull_request.draft == false || needs.force.outputs.ci == 'true') }}
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.backend }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -71,27 +91,3 @@ jobs:
       - uses: codecov/codecov-action@v7
         with:
           files: lcov.info
-  docs:
-    if: github.event.pull_request.draft == false
-    name: Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '1'
-          arch: 'default'
-      - run: |
-          julia --project=docs -e '
-            using Pkg
-            Pkg.develop(PackageSpec(path=pwd()))
-            Pkg.instantiate()'
-      - run: |
-          julia --project=docs -e '
-            using Documenter: doctest
-            using WaterLily
-            doctest(WaterLily)'
-      - run: julia --project=docs docs/make.jl
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

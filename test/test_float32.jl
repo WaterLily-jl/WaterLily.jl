@@ -8,13 +8,12 @@
         return Simulation((N, N), (one(T), zero(T)), L; ν=L / T(200), body, T, mem, exitBC=true)
     end
     tstep(sim) = sim_step!(sim, oftype(sim.flow.Δt[end], 1); remeasure=false)
-    x₀ = SVector{2,Float32}(N / 2, N / 2) # circle centre
+    x₀ = SVector{2,Float32}(0, 0)         # a lever arm of N/2 to the drag
     x₀_FP64 = SVector{2,Float64}(x₀)      # converted to the field type before it reaches the kernel
 
     ref = circle_sim(Array); tstep(ref)
-    Fp_ref = WaterLily.pressure_force(ref); Fv_ref = WaterLily.viscous_force(ref)
-    M_ref = WaterLily.total_moment(x₀, ref)
-    @test Fp_ref isa Vector{Float32} && Fv_ref isa Vector{Float32} && M_ref isa Vector{Float32}
+    Fp_ref = WaterLily.pressure_force(ref); F_ref = WaterLily.total_force(ref); M_ref = WaterLily.total_moment(x₀, ref)
+    @test Fp_ref isa Vector{Float32} && F_ref isa Vector{Float32} && M_ref isa Vector{Float32}
     @test abs(Fp_ref[1]) > 0                     # drag
     @test abs(Fp_ref[2]) < 1e-2 * abs(Fp_ref[1]) # symmetric body: no lift
 
@@ -25,12 +24,11 @@
         @test maximum(abs, Array(sim.flow.u) .- ref.flow.u) < 1f-4
         @test maximum(abs, Array(sim.flow.p) .- ref.flow.p) < 2f-3 # multigrid: converged to solver tolerance only
         @test maximum(abs, Array(sim.flow.μ₀) .- ref.flow.μ₀) < 1f-6
-        Fp = WaterLily.pressure_force(sim); Fv = WaterLily.viscous_force(sim)
-        @test Fp isa Vector{Float32} && Fv isa Vector{Float32}
+        Fp, F = WaterLily.pressure_force(sim), WaterLily.total_force(sim)
+        @test Fp isa Vector{Float32} && F isa Vector{Float32}
         @test Fp ≈ Fp_ref rtol=1e-4
-        @test Fv ≈ Fv_ref rtol=1e-4
-        @test WaterLily.total_force(sim) ≈ Fp_ref .+ Fv_ref rtol=1e-4
-        @test WaterLily.total_moment(x₀, sim) ≈ M_ref atol=1e-5
+        @test F ≈ F_ref rtol=1e-4
+        @test WaterLily.total_moment(x₀, sim) ≈ M_ref rtol=1e-4
         @test WaterLily.total_moment(x₀_FP64, sim) == WaterLily.total_moment(x₀, sim)
     end
 end

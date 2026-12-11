@@ -67,7 +67,7 @@ end
 @fastmath kern₁(d::T) where T = (1-d^2)/4-(d*sinpi(d)+(1+cospi(d))/T(π))/2T(π)
 
 # Kernel moments truncated at -1+√eps to bound 1/μ₀ in the fluid
-μ₀(d,ϵ) = d/ϵ<-1+√eps(d) ? zero(d) : kern₀(min(d/ϵ,1))
+μ₀(d,ϵ) = d/ϵ<-1+√eps(d) ? zero(d) : d≥ϵ ? one(d) : kern₀(d/ϵ)
 μ₁(d,ϵ) = ϵ*kern₁(clamp(d/ϵ,-1,1))
 
 """
@@ -99,7 +99,7 @@ function measure!(::AbstractFlow,::NoBody;kwargs...) end # skip measure! entirel
     SetBody
 
 Body defined as a lazy set operation on two `AbstractBody`s.
-The operations are only evaluated when `measure`d.
+The operations are only evaluated when `measure`d. `body.map` is the map shared by both parts.
 """
 struct SetBody{O<:Function,Ta<:AbstractBody,Tb<:AbstractBody} <: AbstractBody
     op::O
@@ -113,6 +113,11 @@ Base.:+(a::AbstractBody, b::AbstractBody) = a ∪ b
 Base.:∩(a::AbstractBody, b::AbstractBody) = SetBody(max,a,b)
 Base.:-(a::AbstractBody) = SetBody(-,a,NoBody())
 Base.:-(a::AbstractBody, b::AbstractBody) = a ∩ (-b)
+
+Base.getproperty(b::SetBody,s::Symbol) = s===:map ? sharedmap(b.a.map,b.b.map) : getfield(b,s)
+Base.getproperty(b::NoBody,s::Symbol) = s===:map ? nothing : getfield(b,s)
+sharedmap(a,::Nothing) = a
+sharedmap(a,b) = a==b ? a : throw(ArgumentError("SetBody parts have different maps"))
 
 # Measurements
 function measure(body::SetBody,x::AbstractVector{T},t;fastd²=T(Inf)) where T

@@ -1,4 +1,6 @@
-using EllipsisNotation
+@inline _interp_clamp(x::SVector{D,T}, sz::NTuple{D,Int}) where {D,T} =
+    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2)) for d in 1:D)
+
 """
     interp(x::SVector, arr::AbstractArray)
 
@@ -14,65 +16,19 @@ WaterLily.interp.(x, Ref(p)) # Broadcast
 WaterLily.interp.(x, Ref(u)) # Broadcast (x=[-0.5,2.5] is shifted to [0,2.5] because we are in a vector field)
 ```
 """
-@inline _interp_clamp(x::SVector{D,T}, sz::NTuple{D,Int}) where {D,T} =
-    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2)) for d in 1:D)
-
 function interp(x::SVector{D,T}, varr::AbstractArray{T}) where {D,T}
     # Each component is stored on a staggered face, so shift query for that
     # component and then clamp to the valid scalar interpolation domain.
     @inline shift(i) = SVector{D,T}(ifelse(i==j,0.5,0.) for j in 1:D)
-    return SVector{D,T}(_interp(_interp_clamp(x + shift(i), size(varr)[1:D]), @view(varr[..,i])) for i in 1:D)
+    return SVector{D,T}(_interp(_interp_clamp(x + shift(i), size(varr)[1:D]), varr, i) for i in 1:D)
 end
-function interp(x::SVector{D,T}, arr::AbstractArray{T,D}) where {D,T}
-    _interp(_interp_clamp(x, size(arr)), arr)
-end
-function _interp(x::SVector{D,T}, arr::AbstractArray{T,D}) where {D,T}
-    # Index below the interpolation coordinate and the difference
-    x = x .+ 1.5f0; i = floor.(Int,x); y = x.-i
-
-    # CartesianIndices around x
-    I = CartesianIndex(i...); R = I:I+oneunit(I)
-
-    # Linearly weighted sum over arr[R] (in serial)
-    s = zero(T)
-    @fastmath @inbounds @simd for J in R
-        weight = prod(@. ifelse(J.I==I.I,1-y,y))
-        s += arr[J]*weight
-    end
-    return s
-end
-
-"""
-    sgs!(flow, u, t; νₜ, S, Cs, Δ)
-
-Implements a user-defined function `udf` to model subgrid-scale LES stresses based on the Boussinesq approximation
-    τᵃᵢⱼ = τʳᵢⱼ - (1/3)τʳₖₖδᵢⱼ = -2νₜS̅ᵢⱼ
-where
-            ▁▁▁▁
-    τʳᵢⱼ =  uᵢuⱼ - u̅ᵢu̅ⱼ
-
-and we add -∂ⱼ(τᵃᵢⱼ) to the RHS as a body force (the isotropic part of the tensor is automatically modelled by the pressure gradient term).
-Users need to define the turbulent viscosity function `νₜ` and pass it as a keyword argument to this function together with rate-of-strain
-tensor array buffer `S`, Smagorinsky constant `Cs`, and filter width `Δ`.
-For example, the standard Smagorinsky–Lilly model for the sub-grid scale stresses is
-
-    νₜ = (CₛΔ)²|S̅ᵢⱼ|=(CₛΔ)²√(2S̅ᵢⱼS̅ᵢⱼ)
-
-It can be implemented as
-    `smagorinsky(I::CartesianIndex{m} where m; S, Cs, Δ) = @views (Cs*Δ)^2*sqrt(dot(S[I,:,:],S[I,:,:]))`
-and passed into `sim_step!` as a keyword argument together with the varibles than the function needs (`S`, `Cs`, and `Δ`):
-    `sim_step!(sim, ...; udf=sgs, νₜ=smagorinsky, S, Cs, Δ)`
-"""
-function sgs!(flow, u, t; νₜ, S, Cs, Δ)
-    N,n = size_u(u)
-    @loop S[I,:,:] .= WaterLily.S(I,u) over I ∈ inside(flow.σ)
-    for i ∈ 1:n, j ∈ 1:n
-        WaterLily.@loop (
-            flow.σ[I] = -νₜ(I;S,Cs,Δ)*∂(j,CI(I,i),u);
-            flow.f[I,i] += flow.σ[I];
-        ) over I ∈ inside_u(N,j)
-        WaterLily.@loop flow.f[I-δ(j,I),i] -= flow.σ[I] over I ∈ WaterLily.inside_u(N,j)
-    end
+interp(x::SVector{D,T}, arr::AbstractArray{T,D}) where {D,T} = _interp(_interp_clamp(x, size(arr)), arr)
+function _interp(x::SVector{D,T}, arr::AbstractArray{T}, c...) where {D,T}
+    x = x .+ 1.5f0; I = floor.(Int,x); y = x.-I
+    sum(ntuple(Val(1<<D)) do k
+        o = ntuple(d -> ((k-1)>>(d-1)) & 1, D)
+        @inbounds arr[CartesianIndex(Tuple(I) .+ o), c...] * prod(ntuple(d -> o[d]==1 ? y[d] : 1-y[d], D))
+    end)
 end
 
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
