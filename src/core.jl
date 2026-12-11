@@ -7,7 +7,7 @@ macro log(msg) # the pieces of an interpolated message are passed to _log, which
     parts = Meta.isexpr(msg, :string) ? msg.args : [msg]
     :(_log(($(map(esc, parts)...),)))
 end
-@noinline _log(parts::Tuple) = @logmsg _psolver string(parts...) # @logmsg wraps the message in a try/catch: kept out of the caller (Enzyme cannot type a closure live across it)
+@noinline _log(parts::Tuple) = @logmsg _psolver string(parts...)
 """
     logger(fname="WaterLily")
 
