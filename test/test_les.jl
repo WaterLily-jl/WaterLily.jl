@@ -62,7 +62,7 @@ end
     loc_νₜ(I,u;Δ,k) = ν(loc(0,I,eltype(u)),k) # keywords are passed on to the model
     for f ∈ arrays
         err = map((32,64)) do N
-            k = 2π/N; sim = Simulation((N,N),(0,0),N; ν=0., T=Float64, mem=f, perdir=(1,2), uλ=(i,x)->uₑ(i,x,k)); a = sim.flow
+            k = 2π/N; sim = Simulation((N,N),(0,0),N; ν=0., T=Float64, mem=f, perdir=(1,2), u0=(i,x)->uₑ(i,x,k)); a = sim.flow
             a.f .= 0; sgs!(a,a.u,0.; νₜ=loc_νₜ, k); F = Array(a.f)
             maximum(abs(F[I,i]-exact(i,loc(i,I,Float64),k)) for I ∈ inside(a.p), i ∈ 1:2)/k^2
         end
@@ -85,7 +85,7 @@ end
 @testset "LES models" begin
     models = (smagorinsky,vreman,wale)
     νₜ(m,a,Δ) = (σ = a.σ; u = a.u; @inside σ[I] = m(I,u;Δ); Array(σ)[CartesianIndices(map(d->3:d,size(σ).-2))]) # away from the boundaries
-    flow(f,T,dims,uλ) = Simulation(dims,map(zero,dims),8; ν=0., T, mem=f, u0=uλ).flow
+    flow(f,T,dims,u0) = Simulation(dims,map(zero,dims),8; ν=0., T, mem=f, u0).flow
     for f ∈ arrays, T ∈ (Float32,Float64), dims ∈ ((12,10),(8,6,10))
         n = length(dims); tol = T==Float32 ? 2f-4 : 1e-11
         # linear velocity field: the gradient is the same in every cell
