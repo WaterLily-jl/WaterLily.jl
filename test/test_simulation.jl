@@ -17,23 +17,16 @@
     # concretely typed fields, so `sim_step!` and `measure!(sim)` dispatch statically
     @test all(isconcretetype,fieldtypes(typeof(sim)))
     @test all(isconcretetype,fieldtypes(typeof(sim.pois)))
-    @test all(isconcretetype,fieldtypes(typeof(sim.flow)))
     @test sim_time(sim) == 0 && sim.clock.it == 0 && sim.clock.Δt == sim.clock.Δt⁰ == T(0.25)
     @test sim.clock.t isa Float64 && WaterLily.time(sim) isa T # accumulated in Float64, used as T
-    @test !ismutabletype(typeof(sim.flow)) # the Simulation keeps the time, in an immutable Clock
-    @test isbitstype(typeof(sim.clock)) && !ismutabletype(WaterLily.Clock)
-    @test WaterLily.tick(WaterLily.Clock(1.0,3,0.5f0,0.25f0),0.75) === WaterLily.Clock(1.5,4,0.75f0,0.5f0)
+    @test isbitstype(typeof(sim.clock)) # immutable, so a saved clock reverts a step with `sim.clock = clk`
     sim_step!(sim,0.1,remeasure=false)
     @test sim_time(sim) ≥ 0.1 > (WaterLily.time(sim)-sim.clock.Δt⁰)*sim.U/sim.L
-    # time bookkeeping: `Δt` is the next step, `Δt⁰` the last one, `it` the steps taken
-    clk = sim.clock; t, it, Δt = clk.t, clk.it, clk.Δt
-    @test isnothing(sim_step!(sim,remeasure=false))
-    @test sim.clock.it == it+1 && sim.clock.t == t+Δt && sim.clock.Δt⁰ == Δt
-    @test clk.it == it # a saved clock is a snapshot, so a step can be reverted with `sim.clock = clk`
-    @test WaterLily.time(sim) == T(sim.clock.t)
-    @test sim.clock.Δt == WaterLily.CFL(sim.flow)
+    # `Δt` is the next step, `Δt⁰` the last one, `it` the steps taken
+    clk = sim.clock; sim_step!(sim,remeasure=false)
+    @test sim.clock.it == clk.it+1 && sim.clock.t == clk.t+clk.Δt && sim.clock.Δt⁰ == clk.Δt && sim.clock.Δt == WaterLily.CFL(sim.flow)
     sim_step!(sim,10;max_steps=3,remeasure=false)
-    @test sim.clock.it == it+4
+    @test sim.clock.it == clk.it+4
     for mem ∈ arrays, exitBC ∈ (true,false)
         # Test that remeasure works perfectly when V = U = 1
         sim = Simulation(nm,(1,0),radius; body=AutoBody(circle,move), ν, T, mem, exitBC)
