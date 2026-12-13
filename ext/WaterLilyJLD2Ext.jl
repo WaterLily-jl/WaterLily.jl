@@ -2,7 +2,7 @@ module WaterLilyJLD2Ext
 
 using JLD2, WaterLily
 import WaterLily: save!, load!
-using WaterLily: SVector, loc, interp, CFL
+using WaterLily: SVector, loc, interp, CFL, sym, stagger, uu_at
 
 """
     save!(fname, flow::AbstractFlow; dir="./")
@@ -61,7 +61,7 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
         check_sizes(sz, size(P), scale)
         regrid!(meanflow.P, P, sz, scale)
         regrid!(meanflow.U, obj["U"], sz, scale)
-        isnothing(meanflow.UU) || regrid!(meanflow.UU, obj["UU"], sz, scale)
+        isnothing(meanflow.UU) || regrid!(meanflow.UU, obj["UU"], sz, scale; at=uu_locs(length(sz)))
         empty!(meanflow.t)
         push!(meanflow.t, (scale .* obj["t"])...)
     end
@@ -69,13 +69,21 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
 end
 check_sizes(a, b, s) = s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
 
-function regrid!(a, b, sz, scale)
+# location (see `stagger`) of each packed component of `UU`
+function uu_locs(N)
+    at = Vector{Tuple{Symbol,Int}}(undef, N*(N+1)÷2)
+    for i in 1:N, j in i:N; at[sym(i,j,N)] = uu_at(i,j); end
+    at
+end
+
+# `at` holds the location (see `stagger`) of each trailing component of `b`: the center of a scalar, the faces of a vector
+function regrid!(a, b, sz, scale; at=ndims(b) == length(sz) ? fill(:center) : [(:face,i) for i in axes(b, length(sz)+1)])
     size(a) == size(b) && scale == 1 && return copyto!(a, b)
     T, N = eltype(a), length(sz)
     b = copyto!(similar(a, size(b)), b)
-    for c in CartesianIndices(size(b)[N+1:end])
-        s, r = SVector{N,T}(count(==(d), Tuple(c))/2max(1, length(c)) for d in 1:N), inv(T(scale))
-        x(I) = (loc(0, I, eltype(s)) - s) * r + s
+    for (c, l) in zip(CartesianIndices(size(b)[N+1:end]), at)
+        o, r = SVector{N,T}(stagger(l, N, T)), inv(T(scale))
+        x(I) = (loc(0, I, T) + o) * r - o
         view(a, ntuple(_ -> :, N)..., c) .= interp.(x.(CartesianIndices(sz)), Ref(view(b, ntuple(_ -> :, N)..., c)))
     end
     a

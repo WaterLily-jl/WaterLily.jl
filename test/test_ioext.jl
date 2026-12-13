@@ -91,18 +91,22 @@ end
 end
 
 lin(y, c) = sum(Tuple(c); init=1f0) + sum(y .* (0.5f0, 0.25f0, 0.125f0)[1:length(y)])
-offset(c, N) = SVector{N,Float32}(count(==(d), Tuple(c))/2max(1, length(c)) for d in 1:N)
-function fill_lin!(a, N)
+# a component at location `at` (see `stagger`) sits at loc(0,I) - offset(at,N)
+offset(at, N) = -SVector{N,Float32}(WaterLily.stagger(at, N, Float32))
+locs_of(a, N) = ndims(a) == N ? fill(:center) : [(:face,i) for i in 1:N]
+# packed MeanFlow.UU: (1,1),(1,2),(2,2) in 2D, (1,1),(1,2),(1,3),(2,2),(2,3),(3,3) in 3D
+uulocs(N) = N == 2 ? [(:face,1), (:edge,3), (:face,2)] : [(:face,1), (:edge,3), (:edge,2), (:face,2), (:edge,1), (:face,3)]
+function fill_lin!(a, N, ats=locs_of(a, N))
     h = Array(a)
-    for c in CartesianIndices(size(h)[N+1:end]), I in CartesianIndices(size(h)[1:N])
-        h[I, c] = lin(WaterLily.loc(0, I, Float32) - offset(c, N), c)
+    for (c, at) in zip(CartesianIndices(size(h)[N+1:end]), ats), I in CartesianIndices(size(h)[1:N])
+        h[I, c] = lin(WaterLily.loc(0, I, Float32) - offset(at, N), c)
     end
     copyto!(a, h)
 end
-function regridded(a, n, scale, N)
+function regridded(a, n, scale, N, ats=locs_of(a, N))
     h = similar(Array(a))
-    for c in CartesianIndices(size(h)[N+1:end]), I in CartesianIndices(size(h)[1:N])
-        s = offset(c, N)
+    for (c, at) in zip(CartesianIndices(size(h)[N+1:end]), ats), I in CartesianIndices(size(h)[1:N])
+        s = offset(at, N)
         h[I, c] = lin(clamp.((WaterLily.loc(0, I, Float32) - s) / scale + s, 0, SVector(n) .- 2) - s, c)
     end
     h
@@ -125,14 +129,14 @@ end
         @test sim2.flow.Δt[end] == WaterLily.CFL(sim2.flow)
 
         mean1 = MeanFlow(sim1.flow; uu_stats=true)
-        fill_lin!(mean1.P, D); fill_lin!(mean1.U, D); fill_lin!(mean1.UU, D)
+        fill_lin!(mean1.P, D); fill_lin!(mean1.U, D); fill_lin!(mean1.UU, D, uulocs(D))
         push!(mean1.t, 1f0)
         save!("linmean.jld2", mean1; dir=test_dir)
         mean2 = MeanFlow(sim2.flow; uu_stats=true)
         load!(mean2; fname="linmean.jld2", dir=test_dir, scale)
         @test Array(mean2.P) ≈ regridded(mean2.P, n, scale, D)
         @test Array(mean2.U) ≈ regridded(mean2.U, n, scale, D)
-        @test Array(mean2.UU) ≈ regridded(mean2.UU, n, scale, D)
+        @test Array(mean2.UU) ≈ regridded(mean2.UU, n, scale, D, uulocs(D))
         @test mean2.t == scale .* mean1.t
     end
     @test_nowarn rm(test_dir, recursive=true)
