@@ -94,7 +94,6 @@ Constructor for a WaterLily.jl simulation:
         `cds`, or `vanLeer`.
   - `u0`: Velocity field applied to the initial condition.
         Define a Tuple for homogeneous (per direction) IC, or a `Function` for space varying IC `u0(i,x)`.
-        The deprecated `uλ` keyword is still accepted as an alias and will be removed in a future release.
   - `exitBC`: Convective exit boundary condition in the `i=1` direction.
   - `body`: Immersed geometry.
   - `T`: Array element type.
@@ -122,13 +121,12 @@ mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, 
     clock :: C
     function Simulation(dims::NTuple{N}, uBC, L::Number;
                         Δt=0.25, ν=0., g=nothing, U=nothing, ϵ=1, perdir=(),
-                        u0=nothing, uλ=nothing, exitBC=false, λ=quick, body::AbstractBody=NoBody(),
+                        u0=nothing, exitBC=false, λ=quick, body::AbstractBody=NoBody(),
                         flow_ctor=(dims,uBC;kw...)->Flow(dims,uBC;kw...),
                         pois_ctor=flow->MultiLevelPoisson(flow.p,flow.μ₀,flow.σ;perdir),
                         T=Float32, mem=Array) where N
         @assert !(isnothing(U) && isa(uBC,Function)) "`U` (velocity scale) must be specified if boundary conditions `uBC` is a `Function`"
         isnothing(U) && (U = √sum(abs2,uBC))
-        u0 = ic_kwarg(u0, uλ)
         check_fn(uBC,N,T,3); check_fn(g,N,T,3); check_fn(u0,N,T,2)
         flow = flow_ctor(dims,uBC;u0,ν,g,λ,T,mem,perdir,exitBC)
         ϵ = T(ϵ); measure!(flow,body;ϵ)

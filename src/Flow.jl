@@ -106,21 +106,6 @@ applyS!(f,c) = @loop c[I] = f(loc(0,I,eltype(c))) over I ∈ CartesianIndices(c)
 ic_function(uBC::Function) = (i,x)->uBC(i,x,0)
 ic_function(uBC) = (i,x)->uBC[i]
 
-"""
-    ic_kwarg(u0, uλ)
-
-Resolve the initial-condition keyword argument. `uλ` is the deprecated name for `u0`:
-if it is supplied a deprecation warning is emitted and its value is used only when `u0`
-is not given. Returns the effective initial condition (possibly `nothing`).
-
-Remove this function in WL 2.0
-"""
-function ic_kwarg(u0, uλ)
-    isnothing(uλ) && return u0
-    @warn "The `uλ` keyword argument is deprecated and will be removed in a future release. Use `u0` instead." maxlog=1
-    isnothing(u0) ? uλ : u0
-end
-
 abstract type AbstractFlow{D,T} end
 """
     Flow{D::Int, T::Float, Sf<:AbstractArray{T,D}, Vf<:AbstractArray{T,D+1}, Tf<:AbstractArray{T,D+2}, Lf, P<:NTuple, UBC<:Union{NTuple{D,Number},Function}, G<:Union{Function,Nothing}}
@@ -151,8 +136,7 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
     perdir :: P # tuple of periodic direction
     λ :: Lf # convective scheme λ(u,c,d); a type parameter so conv_diff!'s kernel specializes on it
     function Flow(N::NTuple{D}, uBC; mem=Array, ν=0., g=nothing,
-            u0=nothing, uλ=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
-        u0 = ic_kwarg(u0, uλ) # to be removed in v2.0
+            u0=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
         uBC isa Tuple && (uBC = T.(uBC)) # same type for all components: `uBC[i]` must be type-stable in GPU kernels
         Ng = N .+ 2
         Nd = (Ng..., D)

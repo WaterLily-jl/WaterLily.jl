@@ -114,7 +114,7 @@ end
 @testset "Convection scheme selection" begin
     # λ is chosen once at Simulation/Flow construction (stored as flow.λ)
     nonuniform(i,x) = i==1 ? sinpi(x[1]/8) : 0*x[1]   # gradients so quick ≠ cds
-    sim(λ,mem) = Simulation((16,16),(1.,0.),16; U=1, T=Float64, mem, perdir=(1,2), uλ=nonuniform, λ)
+    sim(λ,mem) = Simulation((16,16),(1.,0.),16; U=1, T=Float64, mem, perdir=(1,2), u0=nonuniform, λ)
     for mem ∈ arrays
         sim_q, sim_c = sim(quick,mem), sim(cds,mem)
         @test sim_q.flow.λ === quick && sim_c.flow.λ === cds
