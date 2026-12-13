@@ -150,9 +150,9 @@ Compute the pressure force on an immersed body.
 """
 pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
 pressure_force(flow::AbstractFlow,body,t=0,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
-function pressure_force(p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
-    fill!(df,zero(T)); R = bbox(body,inside(p))
-    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,T(ϵ),R,size(p)) over I ∈ R
+function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+    fill!(df,zero(T)); t,ϵ,R = T(t),T(ϵ),bbox(body,inside(p))
+    @loop df[I,:] .= p[I]*∇μ₀(body,I,t,ϵ,R,size(p)) over I ∈ R
     sumdims(df)
 end
 @inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ,R,N) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ,R,N)-μ₀ᵢ(body,I,i,t,ϵ,R,N),D)
@@ -188,8 +188,8 @@ Total stress tensor (pressure and viscous) acting on the body surface, so that `
     total_force(sim)
 
 Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
-The `flow` form, `total_force(flow,body,t,Δt,ϵ=1)`, needs the time `t` and the last time step `Δt`,
-which took `flow.u⁰` to `flow.u`.
+The `flow` form, `total_force(flow,body,t,Δt,ϵ=1)`, needs the time `t` and the last time step `Δt` used
+to evolve `flow.u⁰` to `flow.u`.
 """
 total_force(sim) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
 total_force(flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ)))
@@ -233,9 +233,9 @@ Computes the pressure moment on an immersed body relative to point x₀.
 """
 pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
 pressure_moment(x₀,flow::AbstractFlow,body,t=0,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
-function pressure_moment(x₀,p::AbstractArray{T},df,body,t=T(0),ϵ=T(1)) where T
-    fill!(df,zero(T)); x₀ = T.(x₀); R = bbox(body,inside(p))
-    @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,T(ϵ),R,size(p))) over I ∈ R
+function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
+    fill!(df,zero(T)); x₀,t,ϵ,R = T.(x₀),T(t),T(ϵ),bbox(body,inside(p))
+    @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,ϵ,R,size(p))) over I ∈ R
     sumdims(df)
 end
 

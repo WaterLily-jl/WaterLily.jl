@@ -179,7 +179,7 @@ end
 
 Integrate the `Flow` one time step `Δt` from time `t` using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/)
 and the `AbstractPoisson` pressure solver to project the velocity onto an incompressible flow.
-Returns the next time step, `CFL(a)`. The flow holds no time: `sim_step!` keeps it in the `Simulation`.
+Returns the next time step, `CFL(a)`.
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
 """
 @fastmath function mom_step!(a::AbstractFlow{D,T},b::AbstractPoisson,t,Δt;udf::F=nothing,poisson_kwargs=(;),kwargs...) where {D,T,F}

@@ -56,8 +56,8 @@ xtargs(::Val{3},N,T) = (zeros(SVector{N,T}),zero(T))
 
 Time of a simulation: `t` (current time, accumulated in `Tt = promote_type(Float64,T)`), `it` (number of
 time steps taken), `Δt` (size of the next time step) and `Δt⁰` (size of the last one), with `T` the element
-type of the flow. A `Clock` is immutable: `tick(clock,Δt)` returns the clock after one more step, with `Δt`
-the size of the step after it, and `time(clock)` returns `t` converted to `T`.
+type of the flow. `tick(clock,Δt)` returns the clock after one more step of size `Δt`,
+and `time(clock)` returns `t` converted to `T`.
 """
 struct Clock{T,Tt}
     t  :: Tt  # current time, accumulated in promote_type(Float64,T)
@@ -131,7 +131,7 @@ mutable struct Simulation{F<:AbstractFlow, B<:AbstractBody, P<:AbstractPoisson, 
         u0 = ic_kwarg(u0, uλ)
         check_fn(uBC,N,T,3); check_fn(g,N,T,3); check_fn(u0,N,T,2)
         flow = flow_ctor(dims,uBC;u0,ν,g,λ,T,mem,perdir,exitBC)
-        measure!(flow,body;ϵ)
+        ϵ = T(ϵ); measure!(flow,body;ϵ)
         Simulation(U,L,ϵ,flow,body,pois_ctor(flow),Clock(T(Δt)))
     end
     # field-wise constructor: lets `setproperties(sim; flow)` swap a field for one of a different type
