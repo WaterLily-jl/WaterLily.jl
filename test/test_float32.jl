@@ -7,7 +7,7 @@
         body = AutoBody((x, t) -> √sum(abs2, x .- c) - L / 2)
         return Simulation((N, N), (one(T), zero(T)), L; ν=L / T(200), body, T, mem, exitBC=true)
     end
-    tstep(sim) = sim_step!(sim, oftype(sim.flow.Δt[end], 1); remeasure=false)
+    tstep(sim) = sim_step!(sim, oftype(sim.clock.Δt, 1); remeasure=false)
     x₀ = SVector{2,Float32}(0, 0)         # a lever arm of N/2 to the drag
     x₀_FP64 = SVector{2,Float64}(x₀)      # converted to the field type before it reaches the kernel
 
@@ -20,7 +20,7 @@
     for f ∈ arrays
         sim = circle_sim(f); tstep(sim)
         @test eltype(sim.flow.u) == Float32 && eltype(sim.flow.p) == Float32 && eltype(sim.flow.μ₀) == Float32
-        @test length(sim.flow.Δt) == length(ref.flow.Δt) && sim.flow.Δt ≈ ref.flow.Δt
+        @test sim.clock.it == ref.clock.it && WaterLily.time(sim) ≈ WaterLily.time(ref) && sim.clock.Δt ≈ ref.clock.Δt
         @test maximum(abs, Array(sim.flow.u) .- ref.flow.u) < 1f-4
         @test maximum(abs, Array(sim.flow.p) .- ref.flow.p) < 2f-3 # multigrid: converged to solver tolerance only
         @test maximum(abs, Array(sim.flow.μ₀) .- ref.flow.μ₀) < 1f-6
