@@ -230,7 +230,6 @@ using LinearAlgebra: cross
 
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
-The `flow` form, `pressure_moment(x₀,flow,body,t,ϵ=1)`, needs the time `t`.
 """
 pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
 pressure_moment(x₀,flow::AbstractFlow,body,t,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
