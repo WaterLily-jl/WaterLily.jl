@@ -207,7 +207,7 @@ lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
 @inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
-    (I,i),x = splitn(Ii),loc(Ii,eltype(p))
+    I,i,x = CI(Base.front(Tuple(Ii))),last(Tuple(Ii)),loc(Ii,eltype(p))
     (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
     r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
     r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
@@ -215,7 +215,7 @@ end
 @inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
 @inline function fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{true}) where T
     d≤-ϵ && return zero(T)
-    i,m,Vₜ,d² = last(Ii),μ₀[Ii],V[Ii],(2+ϵ)^2
+    i,m,Vₜ,d² = last(Tuple(Ii)),μ₀[Ii],V[Ii],(2+ϵ)^2
     if abs(WaterLily.μ₀(d,ϵ)-m)>√eps(m) # μ₀ and V measured at another time
         d,_,v = measure(body,x,t;fastd²=d²); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
     end
