@@ -146,7 +146,7 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 """
     pressure_force(sim)
 
-Compute the pressure force on an immersed body. The `flow` form, `pressure_force(flow,body,t,ϵ=1)`, needs the time `t`.
+Compute the pressure force on an immersed body.
 """
 pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
 pressure_force(flow::AbstractFlow,body,t,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
