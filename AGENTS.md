@@ -34,6 +34,7 @@ Read this before touching a kernel; most bugs are a ghost-cell, staggering or co
 - `loc(0,I)` is the center of cell `I` (`I .- 1.5`), `loc(i,I)` its lower face `i`. The physical domain spans `[0,N]` in cell units; signed-distance functions use this frame.
 - `inside_u(dims,j)` is the interior of the faces normal to `j`; `inside_u(dims)` covers every component at once. `slice(dims,i,j)` is the plane at index `i` of axis `j`; `face(dims,i,j)` is the same plane as a range over the other axes, so `@loop` lays its workgroups along it. Use `face` for boundary loops.
 - `δ(i,I)` is the unit index along `i`, `CIj(j,I,k)` replaces component `j` of `I`.
+- A component index `Ii` (as in `u[Ii]`) splits into the cell index `CI(Base.front(Tuple(Ii)))` and the component `last(Tuple(Ii))`. Base has no `front` for a `CartesianIndex` (nor `last` before Julia 1.13), and inside `@loop` `Ii.I` fails, because `@loop` passes any `a.b` in its body to the kernel as an argument.
 
 All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = ...`). It becomes a `@simd` loop with the `"SIMD"` backend preference, or a KernelAbstractions kernel with the default `"KernelAbstractions"` preference, launched on the backend of the **first array in the expression**. `R` can be any array of indices on that device. Kernel bodies must be allocation-free (use `SVector`/`SMatrix`), type-stable and work for any dimension (iterate with `for i in 1:n` or `ntuple`, never hard-code an axis). Fuse statements that share data into one `@loop` with `;`. Prefer one kernel for every backend; add a backend-specific method only where a library does better (e.g. `perdot` and `L₂` in `src/Poisson.jl`: a plain sum on `::CPU`, an AcceleratedKernels `mapreduce` on any other `::Backend`). KernelAbstractions 0.10 makes `GPU` an alias of `Backend`, so dispatch on `::CPU` and `::Backend`.
 
@@ -48,20 +49,21 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 
 ## The time step
 
-`mom_step!` (`src/Flow.jl`) saves `u⁰ = u`, zeroes `u`, then runs four phases. Read the functions; these are the rules they rely on:
+`mom_step!(a,b,t,Δt)` (`src/Flow.jl`) saves `u⁰ = u`, zeroes `u`, runs four phases from `t₀ = t` to `t₁ = t₀+Δt` (both converted to `T`) and returns `CFL(a)`. Each phase receives `Δt` as its last positional argument. Read the functions; these are the rules they rely on:
 
 | Phase | Does | Holds afterwards |
 |-------|------|------------------|
-| `mom_predict!(a,t₀,t₁)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a)` | interior of `u` updated, ghosts stale |
-| `mom_project!(a,b,1,t₁)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
-| `mom_correct!(a,t₁)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,2)` | interior averaged with the predictor, ghosts stale |
-| `mom_project!(a,b,2,t₁)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
+| `mom_predict!(a,t₀,Δt)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a,Δt)` | interior of `u` updated, ghosts stale |
+| `mom_project!(a,b,1,t₁,Δt)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
+| `mom_correct!(a,t₁,Δt)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,Δt,2)` | interior averaged with the predictor, ghosts stale |
+| `mom_project!(a,b,2,t₁,Δt)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
 
-- `mom_step!(a,b;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
+- `mom_step!(a,b,t,Δt;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
 - Domain BCs are applied only inside `mom_project!`. Code that runs between `BDIM!` and the projection (a `udf`, an override) must not read the ghosts of `u`.
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
 - The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
 - `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
+- `Flow` holds no time. The `Simulation` keeps it in `sim.clock`, an immutable `Clock` (`src/WaterLily.jl`) with `t` (current time, in `promote_type(Float64,T)`; `time(sim)` converts it to `T` for kernels), `it` (steps taken), `Δt⁰` (last step) and `Δt` (next step). `sim_step!` replaces it with `tick(clock,Δt)`, where `Δt` is the value `mom_step!` returned; saving `c = sim.clock` and restoring `sim.clock = c` reverts a step's time. `measure!(sim)` defaults to `time(sim)+sim.clock.Δt`, and `measure!` converts the time it is given to `T`. There is no time-step history: keep one in user code if needed. Flow-level functions that need the time take it as an argument: `total_force(flow,body,t,Δt,ϵ=1)` (with `Δt` the last step), `pressure_force(flow,body,t,ϵ=1)`, `update!(meanflow,flow,t)`; their `sim` forms pass it.
 - The convection scheme `λ` is chosen when the `Simulation` is built and stored in `flow.λ`. `CFL` zeroes `σ` before taking the interior maximum.
 
 ## Pressure solver
@@ -76,7 +78,6 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 - An `AbstractBody` must implement `d,n,V = measure(body,x,t;fastd²)`: signed distance, normal and velocity. `AutoBody(sdf,map)` gets `n` and `V` by differentiating `sdf` and `map`, so motion belongs in the `map`. Use `SA[...]` inside them, never `Array`s.
 - `measure!(flow,body)` resets `μ₀`, `μ₁`, `V` over `bbox(body,inside(p))`, computes the distance (`measure_sdf!`), fills them over `bbox` again, then applies `BC!`. The force and moment integrals in `src/Metrics.jl` also loop over `bbox`.
 - `bbox(body,R) = R` by default. A body type that overloads it must return a range that also covers every cell the *previous* `measure!` filled, because cells outside it are never reset; otherwise a moving body leaves stale `μ₀`/`V` behind.
-- The exported name `Bodies` is not defined; set operations on bodies build a `SetBody`.
 
 ## Testing
 
@@ -90,6 +91,7 @@ WATERLILY_BACKENDS=cpu,cuda julia --project -e 'using Pkg; Pkg.test(test_args=["
 - The test dependencies are in `test/Project.toml`, which loads WaterLily from this checkout. `julia --project=test` gives an environment for running test code by hand.
 - With the `"SIMD"` backend preference only `test_alloc.jl` runs (allocation checks); with `"KernelAbstractions"` every other set runs. CI runs both, on Julia 1.11 and 1.13, and Buildkite runs the GPU backends.
 - New behavior needs a test in the matching `test_*.jl`, looping over `arrays` so it also runs on GPUs. `test_alloc.jl` requires zero allocations from `mom_step!`, `measure!(sim)` and `sim_step!`, so a change to a hot path must keep it passing.
+- `test_aqua.jl` runs [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl) (`Pkg.test(test_args=["aqua"])`): every dependency and weak dependency needs a `[compat]` entry, and a method ambiguity, type piracy, undefined export or stale dependency fails the set. It has no exclusions: fix the cause instead of adding one. `Pkg.test()` runs it by default; CI runs it in its own `Aqua` job (`ci.yml`) and sets `WATERLILY_AQUA=false` in the other jobs.
 
 ## Performance
 
@@ -105,7 +107,7 @@ Every contribution comes with benchmark results (see the README): run [WaterLily
 
 ## Extension points and downstream packages
 
-- `Simulation(...; flow_ctor, pois_ctor)` injects a custom `AbstractFlow` or `AbstractPoisson`. `flow_ctor` receives `(dims, uBC; u0, Δt, ν, g, λ, T, mem, perdir, exitBC)`.
+- `Simulation(...; flow_ctor, pois_ctor)` injects a custom `AbstractFlow` or `AbstractPoisson`. `flow_ctor` receives `(dims, uBC; u0, ν, g, λ, T, mem, perdir, exitBC)`; `Δt` goes to the `Clock`, so a fixed-step flow captures its own in the `flow_ctor` closure (as LilyPad's `LilyPadSim` does).
 - `Simulation` and `Flow` are parametric in the types of their fields, so a field can only be reassigned with a value of the same type. To change a type, for example a `uBC` tuple for a function, build the new value and swap it in, which does not copy the arrays: `flow = WaterLily.setproperties(sim.flow; uBC)`, then `sim = WaterLily.setproperties(sim; flow)` (tested in `test_flow.jl`).
 - Dispatch on your own subtype: the `mom_step!` phases and `CFL` for an `AbstractFlow`; `solver!`, `update!`, `diagonal` (or all of `mom_project!`) for an `AbstractPoisson`; `measure`, `measure_sdf!`, `bbox` for an `AbstractBody`; `sim_step!` for an `AbstractSimulation`.
 
@@ -118,7 +120,7 @@ These packages use internal functions, so internals are API for them. Search the
 | WaterLilyNarrowBand.jl | `NarrowBand <: AbstractBody` with its own `measure_sdf!` and `bbox` |
 | WaterLily-Examples | scripts that redefine `mom_step!` and call `scale_u!`, the phases and `CFL` |
 
-A signature change that still dispatches is the dangerous case. For example, a package method `BDIM!(a::MyFlow)` is no longer called by `mom_correct!`, which calls `BDIM!(a,2)`, and nothing errors. Keep a cheap compatibility method when it avoids such breaks (as `scale_u!` is kept, and tested, although `mom_step!` no longer uses it), and describe changes that affect packages in `NEWS.md`. Likewise, a phase override without `kwargs...` still runs with the default empty `poisson_kwargs` and only fails once a user sets them, so overrides must accept `kwargs...` and pass them on.
+A signature change that still dispatches is the dangerous case. For example, a package method `BDIM!(a::MyFlow)` is no longer called by `mom_correct!`, which calls `BDIM!(a,Δt,2)`, and nothing errors. Keep a cheap compatibility method when it avoids such breaks (as `scale_u!` is kept, and tested, although `mom_step!` no longer uses it), and describe changes that affect packages in `NEWS.md`. Likewise, a phase override without `kwargs...` still runs with the default empty `poisson_kwargs` and only fails once a user sets them, so overrides must accept `kwargs...` and pass them on.
 
 ## Pull requests
 

@@ -16,6 +16,8 @@ GPU backends are opt-in and installed on demand (they are not test dependencies)
 Metal has no Float64 support, so only Float32 test sets (e.g. "float32") can pass on it.
 So "all" does not include it: request "metal" explicitly (Apple only).
 
+WATERLILY_AQUA=false leaves out the "aqua" set (Aqua.jl checks), which CI runs in its own job.
+
 Run a subset by passing set name(s) (matched with startswith) and/or runner flags
 (--jobs=N, --list, --verbose, --quickfail), e.g.
     julia --project -e 'using Pkg; Pkg.test(test_args=["poisson","flow"])'
@@ -43,7 +45,8 @@ _metal &&
 const TESTDIR = @__DIR__
 is_test_file(f) = startswith(f, "test_") && endswith(f, ".jl")
 setname(f) = f[6:end-3] # "test_core.jl" -> "core"
-wanted(name) = backend == "SIMD" ? name == "alloc" : name != "alloc"
+const WATERLILY_AQUA = lowercase(get(ENV, "WATERLILY_AQUA", "true")) != "false"
+wanted(name) = backend == "SIMD" ? name == "alloc" : name != "alloc" && (WATERLILY_AQUA || name != "aqua")
 testsuite = Dict{String,Expr}()
 for (root, _dirs, files) in walkdir(TESTDIR), f in filter(is_test_file, files)
     name = setname(f)
