@@ -91,7 +91,7 @@ WATERLILY_BACKENDS=cpu,cuda julia --project -e 'using Pkg; Pkg.test(test_args=["
 - The test dependencies are in `test/Project.toml`, which loads WaterLily from this checkout. `julia --project=test` gives an environment for running test code by hand.
 - With the `"SIMD"` backend preference only `test_alloc.jl` runs (allocation checks); with `"KernelAbstractions"` every other set runs. CI runs both, on Julia 1.11 and 1.13, and Buildkite runs the GPU backends.
 - New behavior needs a test in the matching `test_*.jl`, looping over `arrays` so it also runs on GPUs. `test_alloc.jl` requires zero allocations from `mom_step!`, `measure!(sim)` and `sim_step!`, so a change to a hot path must keep it passing.
-- `test_aqua.jl` runs [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl) (`Pkg.test(test_args=["aqua"])`): every dependency and weak dependency needs a `[compat]` entry, and a method ambiguity, type piracy, undefined export or stale dependency fails the set. It has no exclusions: fix the cause instead of adding one.
+- `test_aqua.jl` runs [Aqua.jl](https://github.com/JuliaTesting/Aqua.jl) (`Pkg.test(test_args=["aqua"])`): every dependency and weak dependency needs a `[compat]` entry, and a method ambiguity, type piracy, undefined export or stale dependency fails the set. It has no exclusions: fix the cause instead of adding one. `Pkg.test()` runs it by default; CI runs it in its own `Aqua` job (`ci.yml`) and sets `WATERLILY_AQUA=false` in the other jobs.
 
 ## Performance
 
