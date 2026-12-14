@@ -17,9 +17,16 @@
     # concretely typed fields, so `sim_step!` and `measure!(sim)` dispatch statically
     @test all(isconcretetype,fieldtypes(typeof(sim)))
     @test all(isconcretetype,fieldtypes(typeof(sim.pois)))
-    @test sim_time(sim) == 0
+    @test sim_time(sim) == 0 && sim.clock.it == 0 && sim.clock.Δt == sim.clock.Δt⁰ == T(0.25)
+    @test sim.clock.t isa Float64 && WaterLily.time(sim) isa T # accumulated in Float64, used as T
+    @test isbitstype(typeof(sim.clock)) # immutable, so a saved clock reverts a step with `sim.clock = clk`
     sim_step!(sim,0.1,remeasure=false)
-    @test sim_time(sim) ≥ 0.1 > sum(sim.flow.Δt[1:end-2])*sim.U/sim.L
+    @test sim_time(sim) ≥ 0.1 > (WaterLily.time(sim)-sim.clock.Δt⁰)*sim.U/sim.L
+    # `Δt` is the next step, `Δt⁰` the last one, `it` the steps taken
+    clk = sim.clock; sim_step!(sim,remeasure=false)
+    @test sim.clock.it == clk.it+1 && sim.clock.t == clk.t+clk.Δt && sim.clock.Δt⁰ == clk.Δt && sim.clock.Δt == WaterLily.CFL(sim.flow)
+    sim_step!(sim,10;max_steps=3,remeasure=false)
+    @test sim.clock.it == clk.it+4
     for mem ∈ arrays, exitBC ∈ (true,false)
         # Test that remeasure works perfectly when V = U = 1
         sim = Simulation(nm,(1,0),radius; body=AutoBody(circle,move), ν, T, mem, exitBC)
@@ -35,12 +42,12 @@
         sim = Simulation(nm,(0,0),radius; U=1, body=AutoBody(plate,rotate), ν, T, mem, exitBC)
         sim_step!(sim)
         @test length(sim.pois.n)==2 && all(sim.pois.n .<5)
-        @test 1 > sim.flow.Δt[end] > 0.5
+        @test 1 > sim.clock.Δt > 0.5
         # Test that divergent V doesn't break
         sim = Simulation(nm,(0,0),radius; U=1, body=AutoBody(plate,bend), ν, T, mem, exitBC)
         sim_step!(sim)
         @test length(sim.pois.n)==2 && all(sim.pois.n .<5)
-        @test 1.2 > sim.flow.Δt[end] > 0.8
+        @test 1.2 > sim.clock.Δt > 0.8
         # Mixed-type `uBC` and tuple `u0` are converted to T (they are indexed inside GPU kernels)
         sim = Simulation(nm,(1.0,0),radius; u0=(1,0.5), T, mem, exitBC)
         @test sim.flow.uBC === (T(1),T(0))
@@ -65,20 +72,7 @@
     sim_step!(sim; udf=(a,t)->nothing, poisson_kwargs=(;itmx=1))
     @test sim.pois.n == [1,1]
 
-    # Initial-condition keyword `u0` and its deprecated alias `uλ`
-    # Test to be removed in WL 2.0
-    ic(i,x) = i==1 ? 2.0f0 : 0.0f0
-    zeroic(i,x) = 0.0f0
     # `u0` sets the interior initial velocity
-    simu0 = Simulation((16,16),(1,0),16; u0=ic, T=Float32)
-    @test all(≈(2.0f0), simu0.flow.u[3:14,3:14,1])
-    # `uλ` is a deprecated alias for `u0`: it warns once and gives the same field
-    simuλ = @test_logs (:warn, r"uλ.*deprecated") match_mode=:any Simulation((16,16),(1,0),16; uλ=ic, T=Float32)
-    @test simuλ.flow.u == simu0.flow.u
-    # `u0` takes precedence over `uλ` when both are supplied
-    simboth = Simulation((16,16),(1,0),16; u0=ic, uλ=zeroic, T=Float32)
-    @test simboth.flow.u == simu0.flow.u
-    # the resolver returns the active initial condition
-    @test WaterLily.ic_kwarg(ic, nothing) === ic
-    @test WaterLily.ic_kwarg(nothing, nothing) === nothing
+    simu0 = Simulation((16,16),(1,0),16; u0=(i,x)->i==1 ? 2f0 : 0f0, T=Float32)
+    @test all(≈(2f0), simu0.flow.u[3:14,3:14,1])
 end

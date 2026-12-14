@@ -9,3 +9,15 @@ export BUILDKITE_FETCH_DIFF_BASE=true
 if [[ -n "${BUILDKITE_TAG:-}" || "${BUILDKITE_SOURCE:-}" != "webhook" ]]; then
     export BUILDKITE_AGENT_APPLY_IF_CHANGED=false
 fi
+
+# Commit-message tags for the `if` of the GPU steps in pipeline.yml, which interpolates these
+# variables at upload. Read from the commit and from the build message, because builds started
+# by a pull-request event take the PR title as their message, not the commit message.
+msg=$(printf '%s\n%s' "${BUILDKITE_MESSAGE:-}" "$(git log -1 --format=%B "${BUILDKITE_COMMIT:-HEAD}" 2>/dev/null || true)" |
+    tr '[:upper:]' '[:lower:]')
+tags=$(grep -oE '\[(force ci|only [^]]*|skip [^]]*)\]' <<< "$msg" | tr '\n' ' ' || true)
+has() { [[ $tags =~ $1 ]] && echo true || echo false; }
+export WATERLILY_FORCE_CI=$(has '\[force ci\]') WATERLILY_ONLY_ANY=$(has '\[only ')
+for b in CUDA:cuda AMDGPU:amdgpu METAL:metal; do  # no ${b^^}: macOS agents may have bash 3.2
+    export "WATERLILY_ONLY_${b%:*}=$(has "\[only [^]]*(tests|${b#*:})")" "WATERLILY_SKIP_${b%:*}=$(has "\[skip [^]]*(tests|${b#*:})")"
+done
