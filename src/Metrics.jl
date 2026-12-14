@@ -146,10 +146,10 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 """
     pressure_force(sim)
 
-Compute the pressure force on an immersed body.
+Compute the pressure force on an immersed body. The `flow` form, `pressure_force(flow,body,t,ϵ=1)`, needs the time `t`.
 """
 pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
-pressure_force(flow::AbstractFlow,body,t=0,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
+pressure_force(flow::AbstractFlow,body,t,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
 function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
     fill!(df,zero(T)); t,ϵ,R = T(t),T(ϵ),bbox(body,inside(p))
     @loop df[I,:] .= p[I]*∇μ₀(body,I,t,ϵ,R,size(p)) over I ∈ R
@@ -230,9 +230,10 @@ using LinearAlgebra: cross
 
 Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
+The `flow` form, `pressure_moment(x₀,flow,body,t,ϵ=1)`, needs the time `t`.
 """
 pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
-pressure_moment(x₀,flow::AbstractFlow,body,t=0,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,t,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
 function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
     fill!(df,zero(T)); x₀,t,ϵ,R = T.(x₀),T(t),T(ϵ),bbox(body,inside(p))
     @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,ϵ,R,size(p))) over I ∈ R
