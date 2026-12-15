@@ -47,12 +47,15 @@ function conv_diff!(r,u,Φ,λ::F;ν=0.1,perdir=()) where {F}
     N,n = size_u(u)
     for j ∈ 1:n
         for i ∈ 1:n # inner cells
-            @loop (Φ[I] = ϕu(j,CI(I,i),u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,CI(I,i),u);
-                   r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
+            @loop (Φ[I] = flux(j,CI(I,i),u,ν,λ); r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
             @loop r[I-δ(j,I),i] -= Φ[I] over I ∈ inside_u(N,j)
         end
         boundaries!(r,u,ν,j,N,λ,boundary_type(j,perdir))
     end
+end
+@fastmath @inline function flux(j,Ii,u,ν,λ,c=ϕu,Ip...)
+    I,i = CI(Base.front(Tuple(Ii))),last(Tuple(Ii))
+    c(j,Ip...,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
 end
 
 # Boundary types of the fluxes on the domain faces normal to `j`
@@ -66,17 +69,15 @@ function boundaries!(r,u,ν,j,N,λ,bc)
     Nj = N[j]
     @loop boundary!(r,Ii,u,ν,j,Nj,λ,bc) over Ii ∈ face(R,j)
 end
-# Neumann BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Neumann)
-    I,i,IN = Base.front(Ii),last(Ii),CIj(j,Ii,N)
-    @inbounds r[Ii] += ϕuL(j,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[CIj(j,Ii,N-1)] -= ϕuR(j,IN,u,ϕ(i,CI(Base.front(IN),j),u),λ) - ν*∂(j,IN,u)
+@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,bc)
+    @inbounds r[Ii] += face_flux(j,Ii,u,ν,λ,N,bc)
+    @inbounds r[CIj(j,Ii,N-1)] -= face_flux(j,CIj(j,Ii,N),u,ν,λ,N,bc)
 end
-# Periodic BC
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,::Periodic)
-    I,i = Base.front(Ii),last(Ii)
-    Φ = ϕuP(j,CIj(j,Ii,N-2),Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-    @inbounds r[Ii] += Φ; @inbounds r[CIj(j,Ii,N-1)] -= Φ
+# The flux through face `j` of `Ii` that `conv_diff!` uses, with the domain forms on faces 2 and N
+@inline face_flux(j,Ii,u,ν,λ,N,::Neumann) = Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuL) : Ii[j]==N ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
+@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic)
+    Ii = Ii[j]==N ? CIj(j,Ii,2) : Ii
+    Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2)) : flux(j,Ii,u,ν,λ)
 end
 
 """
@@ -84,11 +85,13 @@ end
 
 Accounts for applied and reference-frame acceleration using `rᵢ += g(i,x,t)+dU(i,x,t)/dt`
 """
-accelerate!(r,t,::Nothing,::Union{Nothing,Tuple}) = nothing
-accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Ii),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
-accelerate!(r,t,g::Function,::Union{Nothing,Tuple}) = accelerate!(r,t,g)
-accelerate!(r,t,::Nothing,U::Function) = accelerate!(r,t,(i,x,t)->derivative(τ->U(i,x,τ),t))
-accelerate!(r,t,g::Function,U::Function) = accelerate!(r,t,(i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t))
+accelerate!(r,t,g,U) = accelerate!(r,t,acceleration(g,U))
+accelerate!(r,t,::Nothing) = nothing
+accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Tuple(Ii)),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
+acceleration(::Nothing,::Union{Nothing,Tuple}) = nothing
+acceleration(g::Function,::Union{Nothing,Tuple}) = g
+acceleration(::Nothing,U::Function) = (i,x,t)->derivative(τ->U(i,x,τ),t)
+acceleration(g::Function,U::Function) = (i,x,t)->g(i,x,t)+derivative(τ->U(i,x,τ),t)
 
 """
     apply!(f, c)
@@ -97,26 +100,11 @@ Apply a vector function `f(i,x)` to the faces of a uniform staggered array `c` o
 a function `f(x)` to the center of a uniform array `c`.
 """
 apply!(f,c) = hasmethod(f,Tuple{Int,CartesianIndex}) ? applyV!(f,c) : applyS!(f,c)
-applyV!(f,c) = @loop c[Ii] = f(last(Ii),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
+applyV!(f,c) = @loop c[Ii] = f(last(Tuple(Ii)),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
 applyS!(f,c) = @loop c[I] = f(loc(0,I,eltype(c))) over I ∈ CartesianIndices(c)
 
 ic_function(uBC::Function) = (i,x)->uBC(i,x,0)
 ic_function(uBC) = (i,x)->uBC[i]
-
-"""
-    ic_kwarg(u0, uλ)
-
-Resolve the initial-condition keyword argument. `uλ` is the deprecated name for `u0`:
-if it is supplied a deprecation warning is emitted and its value is used only when `u0`
-is not given. Returns the effective initial condition (possibly `nothing`).
-
-Remove this function in WL 2.0
-"""
-function ic_kwarg(u0, uλ)
-    isnothing(uλ) && return u0
-    @warn "The `uλ` keyword argument is deprecated and will be removed in a future release. Use `u0` instead." maxlog=1
-    isnothing(u0) ? uλ : u0
-end
 
 abstract type AbstractFlow{D,T} end
 """
@@ -142,15 +130,13 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
     μ₁:: Tf # first-moment tensor field
     # Non-fields
     uBC :: UBC # domain boundary values/function
-    Δt:: Vector{T} # time step (stored in CPU memory)
     ν :: T # kinematic viscosity
     g :: G # acceleration field function
     exitBC :: Bool # Convection exit
     perdir :: P # tuple of periodic direction
     λ :: Lf # convective scheme λ(u,c,d); a type parameter so conv_diff!'s kernel specializes on it
-    function Flow(N::NTuple{D}, uBC; mem=Array, Δt=0.25, ν=0., g=nothing,
-            u0=nothing, uλ=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
-        u0 = ic_kwarg(u0, uλ) # to be removed in v2.0
+    function Flow(N::NTuple{D}, uBC; mem=Array, ν=0., g=nothing,
+            u0=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
         uBC isa Tuple && (uBC = T.(uBC)) # same type for all components: `uBC[i]` must be type-stable in GPU kernels
         Ng = N .+ 2
         Nd = (Ng..., D)
@@ -163,87 +149,79 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
         fv, p, σ = zeros_on(b,T,Nd), zeros_on(b,T,Ng), zeros_on(b,T,Ng)
         V, μ₀, μ₁ = zeros_on(b,T,Nd), ones_on(b,T,Nd), zeros_on(b,T,(Ng...,D,D))
         BC!(μ₀,ntuple(zero, D),false,perdir)
-        new{D,T,typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,fv,p,σ,V,μ₀,μ₁,uBC,T[Δt],T(ν),g,exitBC,perdir,λ)
+        new{D,T,typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,fv,p,σ,V,μ₀,μ₁,uBC,T(ν),g,exitBC,perdir,λ)
     end
     # field-wise constructor: lets `setproperties(flow; uBC)` swap non-field values without reallocating the fields
-    function Flow(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,ν,g,exitBC,perdir,λ)
+    function Flow(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,ν,g,exitBC,perdir,λ)
         uBC isa Tuple && (uBC = eltype(p).(uBC)) # same type-stability requirement as above
-        new{ndims(p),eltype(p),typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,Δt,ν,g,exitBC,perdir,λ)
+        new{ndims(p),eltype(p),typeof(p),typeof(u),typeof(μ₁),typeof(λ),typeof(perdir),typeof(uBC),typeof(g)}(u,u⁰,f,p,σ,V,μ₀,μ₁,uBC,ν,g,exitBC,perdir,λ)
     end
 end
 
 """
-    mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,kwargs...)
+    mom_step!(a::AbstractFlow,b::AbstractPoisson,t,Δt;udf=nothing,poisson_kwargs=(;),kwargs...)
 
-Integrate the `Flow` one time step using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/)
+Integrate the `Flow` one time step `Δt` from time `t` using the [Boundary Data Immersion Method](https://eprints.soton.ac.uk/369635/)
 and the `AbstractPoisson` pressure solver to project the velocity onto an incompressible flow.
+Returns the next time step, `CFL(a)`.
 `kwargs` are passed to `udf` and `poisson_kwargs` to `solver!`.
 """
-@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,poisson_kwargs=(;),kwargs...)
-    copyto!(a.u⁰,a.u); fill!(a.u,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
+@fastmath function mom_step!(a::AbstractFlow{D,T},b::AbstractPoisson,t,Δt;udf::F=nothing,poisson_kwargs=(;),kwargs...) where {D,T,F}
+    copyto!(a.u⁰,a.u); fill!(a.u,0); Δt = convert(T,Δt); t₀ = convert(T,t); t₁ = t₀+Δt
     # predictor u → u'
     @log "p"
-    mom_predict!(a,t₀,t₁;udf,kwargs...)
-    mom_project!(a,b,1,t₁;poisson_kwargs...)
+    mom_predict!(a,t₀,Δt;udf,kwargs...)
+    mom_project!(a,b,1,t₁,Δt;poisson_kwargs...)
     # corrector u → u¹
     @log "c"
-    mom_correct!(a,t₁;udf,kwargs...)
-    mom_project!(a,b,2,t₁;poisson_kwargs...)
-    push!(a.Δt,CFL(a))
+    mom_correct!(a,t₁,Δt;udf,kwargs...)
+    mom_project!(a,b,2,t₁,Δt;poisson_kwargs...)
+    CFL(a)
 end
 
-"""
-    time(a::AbstractFlow)
-
-Current flow time.
-"""
-time(a::AbstractFlow) = sum(@view(a.Δt[1:end-1]))
-
-function BDIM!(a::AbstractFlow,s=1)
-    dt = a.Δt[end]
-    @loop a.f[Ii] = a.u⁰[Ii]+dt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
+function BDIM!(a::AbstractFlow,Δt,s=1)
+    @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
 
 """
-    mom_predict!(a::AbstractFlow, t₀, t₁; udf=nothing, kwargs...)
+    mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
 
 Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `a.λ` and apply BDIM.
-`t₀` and `t₁` are the start and end times of the step; the domain BCs are enforced at `t₁`
-by `mom_project!`.
+`t₀` is the start of the step and `Δt` its size; the domain BCs are enforced at `t₀+Δt` by `mom_project!`.
 """
-function mom_predict!(a::AbstractFlow, t₀, t₁; udf=nothing, kwargs...)
+function mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
-    BDIM!(a)
+    BDIM!(a,Δt)
 end
 
 """
-    mom_correct!(a::AbstractFlow, t; udf=nothing, kwargs...)
+    mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
 
-Corrector phase of `mom_step!`: advect under the projected `u` with the convective scheme `a.λ`,
-apply BDIM and blend with the trapezoidal weight.
+Corrector phase of `mom_step!`: advect under the projected `u` at the end time `t` of the step of size `Δt`,
+with the convective scheme `a.λ`, apply BDIM and blend with the trapezoidal weight.
 """
-function mom_correct!(a::AbstractFlow, t; udf=nothing, kwargs...)
+function mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
-    BDIM!(a,2)
+    BDIM!(a,Δt,2)
 end
 scale_u!(a::AbstractFlow{D,T},s) where {D,T} = (s=T(s); @loop a.u[Ii] *= s over Ii ∈ inside_u(size(a.p)))
 
 """
-    mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; kwargs...)
+    mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
 
 Projection phase of `mom_step!`: solve the pressure Poisson equation, correct
 the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predictor and `w=2`
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
-function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t; kwargs...)
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)              # BC MUST be at t₁
-    w==1 && a.exitBC && exitBC!(a.u,a.u⁰,a.Δt[end]) # convective exit, predictor (w=1) only
-    dt = a.Δt[end]/w; b.x .*= dt                    # initial pressure solution
+function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
+    w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
+    dt = Δt/w; b.x .*= dt                          # initial pressure solution
     @inside b.z[I] = project_source(I,a.u,a.V,b.L)
     solver!(b; kwargs...)
     for i ∈ 1:ndims(a.p)  # apply solution and unscale to recover pressure

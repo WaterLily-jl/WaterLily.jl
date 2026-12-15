@@ -18,7 +18,7 @@ body = AutoBody((x,t)->sqrt(sum(abs2,x))-4,RigidMap(SA{Float32}[16,16],0.f0;ω=0
 sim = Simulation((32,32),(1,0),8;body)
 for n in 1:10
     # update body motion (example: constant angular velocity)
-    θ = sim.body.map.θ + sim.body.map.ω*sim.flow.Δt[end]
+    θ = sim.body.map.θ + sim.body.map.ω*sim.clock.Δt
     sim.body = setmap(sim.body; θ)
     # remeasure and step
     sim_step!(sim;remeasure=true)

@@ -22,11 +22,12 @@ Queries the body geometry to fill the arrays:
 
 at time `t` using an immersion kernel of size `ϵ`. The velocity is only filled within a narrow band
 of size `2+ϵ` around the body. This function also fills `flow.σ` with the signed distance function.
+`t` is converted to the element type of the flow.
 
 See Maertens & Weymouth, doi:[10.1016/j.cma.2014.09.007](https://doi.org/10.1016/j.cma.2014.09.007).
 """
 function measure!(a::AbstractFlow{N,T},body::AbstractBody;t=zero(T),ϵ=1) where {N,T}
-    d²=T(2+ϵ)^2
+    d²,tₜ=T(2+ϵ)^2,convert(T,t)
     # define kernel functions to reset and remeasure the fields
     Base.@propagate_inbounds @inline function clear!(μ₀,μ₁,V,I)
         for i ∈ 1:N
@@ -39,7 +40,7 @@ function measure!(a::AbstractFlow{N,T},body::AbstractBody;t=zero(T),ϵ=1) where 
     Base.@propagate_inbounds @fastmath @inline function fill!(μ₀,μ₁,V,d,I)
         if d[I]^2<d²
             for i ∈ 1:N
-                dᵢ,nᵢ,Vᵢ = measure(body,loc(i,I,T),t,fastd²=d²)
+                dᵢ,nᵢ,Vᵢ = measure(body,loc(i,I,T),tₜ,fastd²=d²)
                 dᵢ = abs(dᵢ) ≤ T(0.5) ? dᵢ : copysign(dᵢ,d[I]) # enforce sign consistency
                 V[I,i] = Vᵢ[i]
                 μ₀[I,i] = WaterLily.μ₀(dᵢ,ϵ)
@@ -56,7 +57,7 @@ function measure!(a::AbstractFlow{N,T},body::AbstractBody;t=zero(T),ϵ=1) where 
     end
     # loop the kernels, measure the sdf and udpate the BCs
     @loop clear!(a.μ₀,a.μ₁,a.V,I) over I ∈ bbox(body,inside(a.p))
-    measure_sdf!(a.σ, body, t; fastd²=d²)
+    measure_sdf!(a.σ, body, tₜ; fastd²=d²)
     @loop fill!(a.μ₀,a.μ₁,a.V,a.σ,I) over I ∈ bbox(body,inside(a.p))
     BC!(a.μ₀,zeros(SVector{N,T}),false,a.perdir) # BC on μ₀, don't fill normal component yet
     BC!(a.V ,zeros(SVector{N,T}),a.exitBC,a.perdir)
@@ -68,7 +69,7 @@ end
 @fastmath @inline kern₁(d::T) where T = (1-d^2)/4-(d*sinpi(d)+(1+cospi(d))/T(π))/2T(π)
 
 # Kernel moments truncated at -1+√eps to bound 1/μ₀ in the fluid
-@inline μ₀(d,ϵ) = d/ϵ<-1+√eps(d) ? zero(d) : kern₀(min(d/ϵ,1))
+@inline μ₀(d,ϵ) = d/ϵ<-1+√eps(d) ? zero(d) : d≥ϵ ? one(d) : kern₀(d/ϵ)
 @inline μ₁(d,ϵ) = ϵ*kern₁(clamp(d/ϵ,-1,1))
 
 """
