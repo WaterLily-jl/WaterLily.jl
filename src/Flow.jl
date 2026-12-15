@@ -54,7 +54,7 @@ function conv_diff!(r,u,Φ,λ::F;ν=0.1,perdir=()) where {F}
     end
 end
 @fastmath @inline function flux(j,Ii,u,ν,λ,c=ϕu,Ip...)
-    I,i = Base.front(Ii),last(Ii)
+    I,i = CI(Base.front(Tuple(Ii))),last(Tuple(Ii))
     c(j,Ip...,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
 end
 
@@ -87,7 +87,7 @@ Accounts for applied and reference-frame acceleration using `rᵢ += g(i,x,t)+dU
 """
 accelerate!(r,t,g,U) = accelerate!(r,t,acceleration(g,U))
 accelerate!(r,t,::Nothing) = nothing
-accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Ii),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
+accelerate!(r,t,f::Function) = @loop r[Ii] += f(last(Tuple(Ii)),loc(Ii,eltype(r)),t) over Ii ∈ CartesianIndices(r)
 acceleration(::Nothing,::Union{Nothing,Tuple}) = nothing
 acceleration(g::Function,::Union{Nothing,Tuple}) = g
 acceleration(::Nothing,U::Function) = (i,x,t)->derivative(τ->U(i,x,τ),t)
@@ -100,7 +100,7 @@ Apply a vector function `f(i,x)` to the faces of a uniform staggered array `c` o
 a function `f(x)` to the center of a uniform array `c`.
 """
 apply!(f,c) = hasmethod(f,Tuple{Int,CartesianIndex}) ? applyV!(f,c) : applyS!(f,c)
-applyV!(f,c) = @loop c[Ii] = f(last(Ii),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
+applyV!(f,c) = @loop c[Ii] = f(last(Tuple(Ii)),loc(Ii,eltype(c))) over Ii ∈ CartesianIndices(c)
 applyS!(f,c) = @loop c[I] = f(loc(0,I,eltype(c))) over I ∈ CartesianIndices(c)
 
 ic_function(uBC::Function) = (i,x)->uBC(i,x,0)

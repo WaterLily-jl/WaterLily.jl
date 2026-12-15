@@ -30,5 +30,10 @@
         @test F ≈ F_ref rtol=1e-4
         @test WaterLily.total_moment(x₀, sim) ≈ M_ref rtol=1e-4
         @test WaterLily.total_moment(x₀_FP64, sim) == WaterLily.total_moment(x₀, sim)
+        # measure! converts a Float64 time, such as sim.clock.t, before it reaches the kernel: the body sees a Float32
+        moving = AutoBody((x, t) -> √sum(abs2, x .- t .- 8) - 3 - (t isa Float32 ? 0 : 1))
+        sim = Simulation((16, 16), (1, 0), 4; body=moving, T=Float32, mem=f)
+        μ₀ = copy(sim.flow.μ₀); measure!(sim, sim.clock.t)
+        @test sim.clock.t isa Float64 && sim.flow.μ₀ == μ₀
     end
 end

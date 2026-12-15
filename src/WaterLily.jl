@@ -23,7 +23,7 @@ include("Body.jl")
 export AbstractBody,measure_sdf!
 
 include("AutoBody.jl")
-export AutoBody,Bodies,measure,sdf,+,-
+export AutoBody,measure,sdf,+,-
 
 include("Metrics.jl")
 export MeanFlow,update!,uu!,uu

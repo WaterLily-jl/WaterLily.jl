@@ -149,7 +149,7 @@ sumdims(df) = sum(df,dims=ntuple(i->i,ndims(df)-1))[:] |> Array
 Compute the pressure force on an immersed body.
 """
 pressure_force(sim) = pressure_force(sim.flow,sim.body,time(sim),sim.ϵ)
-pressure_force(flow::AbstractFlow,body,t=0,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
+pressure_force(flow::AbstractFlow,body,t,ϵ=1) = pressure_force(flow.p,flow.f,body,t,ϵ)
 function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
     fill!(df,zero(T)); t,ϵ,R = T(t),T(ϵ),bbox(body,inside(p))
     @loop df[I,:] .= p[I]*∇μ₀(body,I,t,ϵ,R,size(p)) over I ∈ R
@@ -207,7 +207,7 @@ lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
 @inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
-    (I,i),x = splitn(Ii),loc(Ii,eltype(p))
+    I,i,x = CI(Base.front(Tuple(Ii))),last(Tuple(Ii)),loc(Ii,eltype(p))
     (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
     r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
     r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
@@ -215,7 +215,7 @@ end
 @inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
 @inline function fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{true}) where T
     d≤-ϵ && return zero(T)
-    i,m,Vₜ,d² = last(Ii),μ₀[Ii],V[Ii],(2+ϵ)^2
+    i,m,Vₜ,d² = last(Tuple(Ii)),μ₀[Ii],V[Ii],(2+ϵ)^2
     if abs(WaterLily.μ₀(d,ϵ)-m)>√eps(m) # μ₀ and V measured at another time
         d,_,v = measure(body,x,t;fastd²=d²); m,Vₜ = WaterLily.μ₀(d,ϵ),v[i]
     end
@@ -232,7 +232,7 @@ Computes the pressure moment on an immersed body relative to point x₀.
 `x₀` is converted to the element type of the pressure field.
 """
 pressure_moment(x₀,sim) = pressure_moment(x₀,sim.flow,sim.body,time(sim),sim.ϵ)
-pressure_moment(x₀,flow::AbstractFlow,body,t=0,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
+pressure_moment(x₀,flow::AbstractFlow,body,t,ϵ=1) = pressure_moment(x₀,flow.p,flow.f,body,t,ϵ)
 function pressure_moment(x₀,p::AbstractArray{T},df,body,t=0,ϵ=1) where T
     fill!(df,zero(T)); x₀,t,ϵ,R = T.(x₀),T(t),T(ϵ),bbox(body,inside(p))
     @loop df[I,:] .= p[I]*cross(loc(0,I,T)-x₀,∇μ₀(body,I,t,ϵ,R,size(p))) over I ∈ R

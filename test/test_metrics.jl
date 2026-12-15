@@ -85,6 +85,14 @@ import WaterLily: ×
         end
         (F,M,P),(Fh,Mh,Ph) = mirrored(8,16),mirrored(0,8)
         @test 2Fh[1:2] ≈ F[1:2] && 2Mh[3] ≈ M[3] && 2Ph[1:2] ≈ P[1:2] # the in-plane components
+        # the flow forms need the time, which a moving body depends on
+        sim = Simulation((32,32),(0,0),8;body=AutoBody((x,t)->√sum(abs2,x.-SA[12+t,16])-4),mem=f)
+        apply!(x->cos(x[1]/4),sim.flow.p); sim.clock = WaterLily.Clock(4.,1,sim.clock.Δt,sim.clock.Δt⁰)
+        t,x₀ = WaterLily.time(sim),SA[8f0,8]
+        @test WaterLily.pressure_force(sim.flow,sim.body,t) == WaterLily.pressure_force(sim) != WaterLily.pressure_force(sim.flow,sim.body,0)
+        @test WaterLily.pressure_moment(x₀,sim.flow,sim.body,t) == WaterLily.pressure_moment(x₀,sim)
+        @test_throws MethodError WaterLily.pressure_force(sim.flow,sim.body)
+        @test_throws MethodError WaterLily.pressure_moment(x₀,sim.flow,sim.body)
         # temporal averages
         T = Float32
         sim = make_bl_flow(; T, mem=f)

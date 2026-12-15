@@ -1,6 +1,7 @@
 # Tests on GPU back-ends. The CPU tests on GitHub Actions cover the rest. Each step selects its
 # array back-end with WATERLILY_BACKENDS (see test/runtests.jl), which installs the GPU package
 # on demand. Metal has no Float64 support, so only the "float32" test set runs on it.
+# WATERLILY_AQUA=false leaves out the Aqua.jl checks, which GitHub Actions runs in their own job.
 # Draft pull requests skip them, unless selected by name in the last commit message:
 # `[only cuda]`, `[only amdgpu, metal]` or `[only tests]` for all of them. `[force CI]`
 # (any case) also runs all of them, as it does the GitHub Actions tests (ci.yml).
@@ -39,6 +40,7 @@ steps:
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "cuda"
+      WATERLILY_AQUA: "false"
 
   # AMDGPU
   - label: "AMDGPU - Julia {{matrix.version}}"
@@ -62,6 +64,7 @@ steps:
     timeout_in_minutes: 60
     env:
       WATERLILY_BACKENDS: "amdgpu"
+      WATERLILY_AQUA: "false"
 
   # Metal
   - label: "Metal - Julia {{matrix.version}}"
