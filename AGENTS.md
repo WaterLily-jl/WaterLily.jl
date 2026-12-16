@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Copilot, Cursor, ...) wor
 
 Only add instructions and commands that have been tested in this repository. When this file and the code disagree, the code is right: fix this file in the same PR. For scripts that *use* WaterLily (examples, simulations), read the [WaterLily-Examples `AGENTS.md`](https://github.com/WaterLily-jl/WaterLily-Examples/blob/main/AGENTS.md) instead.
 
-WaterLily.jl solves the incompressible Navier-Stokes equations on a uniform Cartesian staggered grid, with immersed bodies through the Boundary Data Immersion Method (BDIM). The same source runs on serial CPU, multithreaded CPU and GPUs, and the time step is differentiable with ForwardDiff. In order of priority, changes must keep it **simple** (about 1,800 lines in `src/`), **generic** (2D and 3D, every backend), **fast** (allocation-free kernels) and **differentiable**.
+WaterLily.jl solves the incompressible Navier-Stokes equations on a uniform Cartesian staggered grid, with immersed bodies through the Boundary Data Immersion Method (BDIM). The same source runs on serial CPU, multithreaded CPU and GPUs, and the time step is differentiable with ForwardDiff. In order of priority, changes must keep it **simple** (about 2,000 lines in `src/`), **generic** (2D and 3D, every backend), **fast** (allocation-free kernels) and **differentiable**.
 
 Before editing, check `git status` and keep unrelated work. Do not commit or push unless asked.
 
@@ -109,14 +109,14 @@ Every contribution comes with benchmark results (see the README): run [WaterLily
 
 - `Simulation(...; flow_ctor, pois_ctor)` injects a custom `AbstractFlow` or `AbstractPoisson`. `flow_ctor` receives `(dims, uBC; u0, ν, g, λ, T, mem, perdir, exitBC)`; `Δt` goes to the `Clock`, so a fixed-step flow captures its own in the `flow_ctor` closure (as LilyPad's `LilyPadSim` does).
 - `Simulation` and `Flow` are parametric in the types of their fields, so a field can only be reassigned with a value of the same type. To change a type, for example a `uBC` tuple for a function, build the new value and swap it in, which does not copy the arrays: `flow = WaterLily.setproperties(sim.flow; uBC)`, then `sim = WaterLily.setproperties(sim; flow)` (tested in `test_flow.jl`).
-- Dispatch on your own subtype: the `mom_step!` phases and `CFL` for an `AbstractFlow`; `solver!`, `update!`, `diagonal` (or all of `mom_project!`) for an `AbstractPoisson`; `measure`, `measure_sdf!`, `bbox` for an `AbstractBody`; `sim_step!` for an `AbstractSimulation`.
+- Dispatch on your own subtype: the `mom_step!` phases and `CFL` for an `AbstractFlow`; `solver!` and `update!` for an `AbstractPoisson` (`mom_project!` also reads its fields `x`, `z` and `L`, unless you dispatch that too); `measure`, `measure_sdf!`, `bbox` for an `AbstractBody`; `sim_step!` for an `AbstractSimulation`.
 
 These packages use internal functions, so internals are API for them. Search them before renaming a function or changing its arguments or meaning. The Downstream workflow runs the tests of the first three, and of ParametricBodies.jl and WaterLilyMeshBodies.jl, on every PR that changes `src/`, `ext/` or `Project.toml`:
 
 | Package | How it extends WaterLily |
 |---------|--------------------------|
 | LilyPad.jl | `flow_ctor` with `LilyFlow`; own `mom_predict!`, `mom_correct!`, `CFL` |
-| BiotSavartBCs.jl | `pois_ctor` with `BiotSavartPoisson`; own `mom_project!`; uses `div`, `diagonal`, `δv`, `face`, `perBC!` |
+| BiotSavartBCs.jl | `pois_ctor` with `BiotSavartPoisson`; own `mom_project!`; uses `project_source`, `mult`, `face`, `perBC!` and the multigrid internals (`Vcycle!`, `smooth!`, `up`, `down`, `L₁L∞`) |
 | WaterLilyNarrowBand.jl | `NarrowBand <: AbstractBody` with its own `measure_sdf!` and `bbox` |
 | WaterLily-Examples | scripts that redefine `mom_step!` and call `scale_u!`, the phases and `CFL` |
 
