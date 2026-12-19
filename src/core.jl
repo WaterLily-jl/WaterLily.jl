@@ -291,7 +291,7 @@ perBC!(a, perdir, N = size(a)) = for j ∈ perdir
 end
 
 using ForwardDiff
-using ForwardDiff: Dual, partials, Tag
+using ForwardDiff: Dual, partials, value, Tag
 
 # Inner-derivative tag for measure's gradient/jacobian/derivative. `≺` is
 # overloaded so it always ranks newer than any `ForwardDiff.Tag`, folding the
@@ -302,12 +302,14 @@ struct _InnerTag end
 @inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{<:Tag}) = false
 @inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{_InnerTag}) = false
 
-# Tag-aware partial extractor. The fallback returns zero when `y` is not an
-# `_InnerTag` dual — `f` did not depend on the seeded input so the inner
-# derivative is exactly zero. Without it, an outer-tag `Dual` (from closure
-# capture) would silently leak its outer partial.
+# Tag-aware partial and value extractors. When `y` is not an `_InnerTag` dual,
+# `f` did not depend on the seeded input: the inner derivative is exactly zero
+# and the value is `y` itself. Without them, an outer-tag `Dual` (from closure
+# capture) would silently leak its outer partial or lose it.
 @inline _ip(y::Dual{_InnerTag}, i::Int) = partials(y, i)
 @inline _ip(y, ::Int) = zero(y)
+@inline _iv(y::Dual{_InnerTag}) = value(y)
+@inline _iv(y) = y
 
 # GPU-safe gradient/jacobian/derivative: seed `Dual{_InnerTag}` and extract
 # `partials` directly, bypassing `extract_jacobian`/`valtype`. SVector inputs
