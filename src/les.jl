@@ -77,24 +77,25 @@ end
     (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*(∂(j,CI(I,i),u)+∂(i,CI(I,j),u))
 
 """
-    wall_sgs!(flow, u, t; body, ϵ, ϵ⁺, C=0)
+    wall_sgs!(flow, u, t; body, ϵ, C=0, Δ=1)
 
-`udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of a log-law layer with
-`ϵ⁺=ϵu_τ/ν`, and outside `νₜ` is [`smagorinsky`](@ref) with constant `C`.
+`udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of a log-law layer, with
+`ϵ⁺=ϵu_τ/ν` found at each wall point from the band-averaged tangential velocity, and outside `νₜ` is
+[`smagorinsky`](@ref) with constant `C`.
 """
-function wall_sgs!(flow,u::AbstractArray{T},t;body,ϵ,ϵ⁺,C=0,Δ=1) where T
-    t,ϵ,ϵ⁺,C,Δ = T(t),T(ϵ),T(ϵ⁺),T(C),T(Δ)
+function wall_sgs!(flow,u::AbstractArray{T},t;body,ϵ,C=0,Δ=1) where T
+    t,ϵ,C,Δ,ν = T(t),T(ϵ),T(C),T(Δ),T(flow.ν)
     μ₀,μ₁,σ,N = flow.μ₀,flow.μ₁,flow.σ,size(flow.p)
-    period,R = SVector(ntuple(j -> j ∈ flow.perdir ? N[j]-2 : 0,length(N))),bbox(body,inside(σ))
-    ū⁺ = bandsum(ξ -> filtered_reichardt(ξ,ϵ,ϵ⁺),T)
-    @loop wall_μ₁!(μ₁,μ₀,I,u,body,t,ϵ,ϵ⁺,period) over I ∈ R
+    period,R,speeds = SVector(ntuple(j -> j ∈ flow.perdir ? N[j]-2 : 0,length(N))),bbox(body,inside(σ)),band_speed_table(ϵ)
+    @loop wall_μ₁!(μ₁,μ₀,I,u,body,t,ϵ,ν,speeds,period) over I ∈ R
     @inside σ[I] = smagorinsky(I,u;Δ,C)
-    @loop σ[I] = wall_νₜ(I,u,body,t,ϵ,period,C,Δ,ū⁺) over I ∈ R
+    @loop σ[I] = wall_νₜ(I,u,body,t,ϵ,ν,speeds,period,C,Δ) over I ∈ R
     sgs_flux!(flow,u)
 end
-@inline wall_μ₁!(μ₁,μ₀,I::CartesianIndex{D},u,body,t,ϵ,ϵ⁺,period) where D = for i ∈ 1:D
+@inline wall_μ₁!(μ₁,μ₀,I::CartesianIndex{D},u,body,t,ϵ,ν,speeds,period) where D = for i ∈ 1:D
     0<μ₀[I,i]<1 || continue
     x = loc(i,I,typeof(t)); d,n,V = measure(body,x,t;fastd²=ϵ^2); m₀,m₁ = μ₀[I,i],WaterLily.μ₁(d,ϵ)
+    ϵ⁺ = band_ϵ⁺(norm2(band_uₜ(x-d*n,n,u,V,ϵ,period)),ϵ,ν,speeds)
     u⁺(d) = filtered_reichardt(d/ϵ,ϵ,ϵ⁺)
     m₁∂ₙu⁺ = m₁*fsum(j -> n[j]*(u⁺(d+n[j])-u⁺(d-n[j])),D)/2
     cmax = sqrt(1-m₀^2)/(m₁*sum(abs,n))
@@ -102,11 +103,11 @@ end
     c = 1+log_layer_weight(x-d*n,n,u,V,ϵ,period)*(c-1)
     for j ∈ 1:D; μ₁[I,i,j] = c*m₁*n[j]; end
 end
-@inline function wall_νₜ(I,u,body,t,ϵ,period,C,Δ,ū⁺)
+@inline function wall_νₜ(I,u,body,t,ϵ,ν,speeds,period,C,Δ)
     x = loc(0,I,typeof(t)); d,n,V = measure(body,x,t;fastd²=(3ϵ/2)^2)
     les,strain = μ₀(d-5ϵ/4,ϵ/4),sqrt(2sum(abs2,S(I,u)))
     τ = (1-les)*μ₀(d,ϵ)
-    τ>0 && (τ *= log_layer_weight(x-d*n,n,u,V,ϵ,period)*(norm2(band_uₜ(x-d*n,n,u,V,ϵ,period))/ū⁺)^2)
+    τ>0 && (τ *= log_layer_weight(x-d*n,n,u,V,ϵ,period)*(ν*band_ϵ⁺(norm2(band_uₜ(x-d*n,n,u,V,ϵ,period)),ϵ,ν,speeds)/ϵ)^2)
     min(τ/(strain+eps(strain)),one(τ))+les*(C*Δ)^2*strain
 end
 @inline function log_layer_weight(x,n,u,V,ϵ,period)
@@ -122,6 +123,13 @@ end
 end
 wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)
 
+# ln(ϵ⁺ū⁺) at ln ϵ⁺ = lnϵ⁺₀+(k-1)Δlnϵ⁺: increasing, so band_ϵ⁺ inverts it. Unrolled: a runtime index would copy the table on GPUs
+const lnϵ⁺₀,Δlnϵ⁺ = log(1e-2),log(1e8)/63
+band_speed_table(ϵ::T) where T = ntuple(k -> (ϵ⁺ = exp(T(lnϵ⁺₀+(k-1)Δlnϵ⁺)); log(ϵ⁺*bandsum(ξ -> filtered_reichardt(ξ,ϵ,ϵ⁺),T))),Val(64))
+@inline function band_ϵ⁺(ū,ϵ,ν,s::NTuple{K,T}) where {K,T}
+    g = clamp(log(ϵ*ū/ν),s[1],prevfloat(s[K]))
+    exp(T(lnϵ⁺₀)+T(Δlnϵ⁺)*sum(ntuple(k -> ifelse(s[k]≤g<s[k+1],k-1+(g-s[k])/(s[k+1]-s[k]),zero(T)),Val(K-1))))
+end
 reichardt(y⁺::T) where T = log1p(T(0.41)y⁺)/T(0.41)+T(7.8)*(1-exp(-y⁺/11)-y⁺/11*exp(-y⁺/3))
 cellkern(η,h) = (μ₀(η+h/2,one(η))-μ₀(η-h/2,one(η)))/h
 function filtered_reichardt(ξ::T,ϵ,ϵ⁺,n=16) where T
