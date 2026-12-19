@@ -57,9 +57,12 @@ in grid cells, and `kwargs` are passed to the model, for example its constant `C
 It runs inside a kernel, so it must be GPU-compatible; [`∇u`](@ref) gives the velocity gradient tensor.
 """
 function sgs!(flow, u::AbstractArray{T}, t; νₜ=smagorinsky, Δ=1, kwargs...) where T
-    N,n = size_u(u); σ = flow.σ
-    kw = map(x -> x isa Number ? T(x) : x, (;Δ,kwargs...))
+    σ = flow.σ; kw = map(x -> x isa Number ? T(x) : x, (;Δ,kwargs...))
     @inside σ[I] = νₜ(I,u;kw...)
+    sgs_flux!(flow,u)
+end
+function sgs_flux!(flow,u)
+    N,n = size_u(u); σ = flow.σ
     for j ∈ 1:n # νₜ in the ghost cells: periodic image, or the nearest cell
         l,r = j in flow.perdir ? (N[j]-1,2) : (2,N[j]-1)
         @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,1,j)
@@ -72,3 +75,60 @@ end
 # SGS flux `2νₜS̅ᵢⱼ` of `u[I,i]` through its lower face `j`, with `νₜ` interpolated to it: the centre of cell `I-δᵢ` (i=j) or the edge of four cells
 @fastmath @inline νₜ2S(i,j,I,σ,u) = @inbounds (i==j ? σ[I-δ(j,I)] :
     (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*(∂(j,CI(I,i),u)+∂(i,CI(I,j),u))
+
+"""
+    wall_sgs!(flow, u, t; body, ϵ, ϵ⁺, C=0)
+
+`udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of a log-law layer with
+`ϵ⁺=ϵu_τ/ν`, and outside `νₜ` is [`smagorinsky`](@ref) with constant `C`.
+"""
+function wall_sgs!(flow,u::AbstractArray{T},t;body,ϵ,ϵ⁺,C=0,Δ=1) where T
+    t,ϵ,ϵ⁺,C,Δ = T(t),T(ϵ),T(ϵ⁺),T(C),T(Δ)
+    μ₀,μ₁,σ,N = flow.μ₀,flow.μ₁,flow.σ,size(flow.p)
+    period,R = SVector(ntuple(j -> j ∈ flow.perdir ? N[j]-2 : 0,length(N))),bbox(body,inside(σ))
+    ū⁺ = bandsum(ξ -> filtered_reichardt(ξ,ϵ,ϵ⁺),T)
+    @loop wall_μ₁!(μ₁,μ₀,I,u,body,t,ϵ,ϵ⁺,period) over I ∈ R
+    @inside σ[I] = smagorinsky(I,u;Δ,C)
+    @loop σ[I] = wall_νₜ(I,u,body,t,ϵ,period,C,Δ,ū⁺) over I ∈ R
+    sgs_flux!(flow,u)
+end
+@inline wall_μ₁!(μ₁,μ₀,I::CartesianIndex{D},u,body,t,ϵ,ϵ⁺,period) where D = for i ∈ 1:D
+    0<μ₀[I,i]<1 || continue
+    x = loc(i,I,typeof(t)); d,n,V = measure(body,x,t;fastd²=ϵ^2); m₀,m₁ = μ₀[I,i],WaterLily.μ₁(d,ϵ)
+    u⁺(d) = filtered_reichardt(d/ϵ,ϵ,ϵ⁺)
+    m₁∂ₙu⁺ = m₁*fsum(j -> n[j]*(u⁺(d+n[j])-u⁺(d-n[j])),D)/2
+    cmax = sqrt(1-m₀^2)/(m₁*sum(abs,n))
+    c = m₁∂ₙu⁺>0 ? min((1-m₀)*u⁺(d)/m₁∂ₙu⁺,cmax) : one(d)
+    c = 1+log_layer_weight(x-d*n,n,u,V,ϵ,period)*(c-1)
+    for j ∈ 1:D; μ₁[I,i,j] = c*m₁*n[j]; end
+end
+@inline function wall_νₜ(I,u,body,t,ϵ,period,C,Δ,ū⁺)
+    x = loc(0,I,typeof(t)); d,n,V = measure(body,x,t;fastd²=(3ϵ/2)^2)
+    les,strain = μ₀(d-5ϵ/4,ϵ/4),sqrt(2sum(abs2,S(I,u)))
+    τ = (1-les)*μ₀(d,ϵ)
+    τ>0 && (τ *= log_layer_weight(x-d*n,n,u,V,ϵ,period)*(norm2(band_uₜ(x-d*n,n,u,V,ϵ,period))/ū⁺)^2)
+    min(τ/(strain+eps(strain)),one(τ))+les*(C*Δ)^2*strain
+end
+@inline function log_layer_weight(x,n,u,V,ϵ,period)
+    u₁,u₂ = band_uₜ(x+ϵ*n,n,u,V,ϵ,period),band_uₜ(x+2ϵ*n,n,u,V,ϵ,period)
+    growth = u₁'*u₁>0 ? u₁'*u₂/(u₁'*u₁)-1 : zero(ϵ)
+    on = clamp(5(3-4growth)/4,zero(ϵ),one(ϵ))
+    on^2*(3-2on)
+end
+@inline bandsum(f,T) = fsum(m -> (ξ = (2m-9)/T(8); kern(ξ)*f(ξ)),8)
+@inline band_uₜ(x,n,u,V,ϵ,period) = bandsum(eltype(x)) do ξ
+    v = interp(wrap(x+ϵ*ξ*n,period),u)-V
+    v-n*(n'*v)
+end
+wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)
+
+reichardt(y⁺::T) where T = log1p(T(0.41)y⁺)/T(0.41)+T(7.8)*(1-exp(-y⁺/11)-y⁺/11*exp(-y⁺/3))
+cellkern(η,h) = (μ₀(η+h/2,one(η))-μ₀(η-h/2,one(η)))/h
+function filtered_reichardt(ξ::T,ϵ,ϵ⁺,n=16) where T
+    h = 1/ϵ; lo = max(ξ-1-h/2,zero(T)); span = max(ξ+1+h/2-lo,zero(T))
+    mapfoldl(+,1:n) do k
+        z = (k-one(T)/2)/n
+        y = lo+span*z^2
+        2span*z*cellkern(y-ξ,h)*reichardt(y*ϵ⁺)/n
+    end
+end
