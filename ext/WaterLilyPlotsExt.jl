@@ -92,7 +92,7 @@ Keyword arguments:
     - `step::Number`: Time step between animation frames.
     - `verbose::Bool`: Print simulation information at each frame.
     - `CIs::CartesianIndices`: Region to plot, and to outline the body within if `plotbody=true`. Defaults to `inside(sim.flow.p)`.
-    - `remeasure::Bool`: Update the body position at each step.
+    - `remeasure`: Update the body position at each step: `true`, `false` or a function `f(sim,t)`, as in `sim_step!`.
     - `plotbody::Bool`: Overlay the body's zero level-set contour.
     - `f::Function`: Visualization function with interface `f(dat, sim)`, transferring the plotted data
         (device-to-host) into the preallocated buffer `dat` (allocated once, full domain
