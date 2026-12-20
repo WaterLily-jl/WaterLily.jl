@@ -130,7 +130,7 @@ in_band(μ₀,I,i) = 0<μ₀[I,i]<1
     on^2*(3-2on)
 end
 @inline band_uₜ(x,n,u,V,(;ϵ,period)) = convolve(eltype(x)) do ξ
-    v = interp(wrap(x+ϵ*ξ*n,period),u)-V
+    v = interp(eltype(u).(wrap(x+ϵ*ξ*n,period)),u)-V
     v-n*(n'*v)
 end
 wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)

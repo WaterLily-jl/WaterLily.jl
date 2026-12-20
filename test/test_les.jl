@@ -108,3 +108,56 @@ end
         end
     end
 end
+
+# the filtered profile is zero in a cell inside the body and, in the sublayer (u⁺=y⁺), the centre value of the linear profile
+@testset "filtered_reichardt" begin
+    fr = WaterLily.filtered_reichardt
+    for T ∈ (Float32,Float64), ϵ ∈ T.((2,4))
+        @test fr(-1-1/2ϵ,ϵ,T(100)) == 0
+        @test all(ξ -> isapprox(fr(ξ,ϵ,T(1e-3)),ξ*T(1e-3);rtol=1e-2), 1+1/2ϵ:T(0.25):4)
+    end
+end
+
+# next to a flat wall, a uniform flow built from a known ϵ⁺ gives it back, no flow gives the bottom of the table,
+# and the log-layer weight is off in laminar shear and on in uniform flow
+@testset "band_ϵ⁺ and log_layer_weight" begin
+    x,n,V,ν = SA[12f0,12f0],SA[0f0,1f0],SA[0f0,0f0],1f-3
+    field(u) = (a = zeros(Float32,24,24,2); for I ∈ CartesianIndices((24,24)); a[I,1] = u(loc(1,I,Float32)[2]-12); end; a)
+    for ϵ ∈ (2f0,4f0)
+        band = (; ϵ, ν, table=WaterLily.ϵ⁺_table(ϵ), period=SA[0,0])
+        ū(ϵ⁺) = ν/ϵ*ϵ⁺*WaterLily.convolve(ξ->WaterLily.filtered_reichardt(ξ,ϵ,ϵ⁺),Float32)/WaterLily.convolve(ξ->1f0,Float32)
+        for ϵ⁺ ∈ (10f0,1f3)
+            @test WaterLily.band_ϵ⁺(x,n,field(y->ū(ϵ⁺)),V,band) ≈ ϵ⁺ rtol=1e-2
+        end
+        @test WaterLily.band_ϵ⁺(x,n,field(y->0f0),V,band) ≈ 1f-2
+        @test WaterLily.log_layer_weight(x,n,field(y->y),V,band) == 0
+        @test WaterLily.log_layer_weight(x,n,field(y->1f0),V,band) == 1
+    end
+end
+
+# laminar shear keeps the BDIM μ₁, and the log-law slip never breaks the bound μ₀²+(Σⱼ|μ₁ⱼ|)² ≤ 1 (|G| ≤ 1) on a tilted wall
+@testset "wall_sgs! slip" begin
+    sθ,cθ = sincos(Float32(π/7))
+    for f ∈ arrays
+        sim = Simulation((32,32),(0,0),32; ν=1f-2, ϵ=2, body=AutoBody((x,t)->x[2]-16), T=Float32, mem=f, perdir=(1,), u0=(i,x)->i==1 ? x[2]-16 : 0f0)
+        μ₁ = Array(sim.flow.μ₁); wall_sgs!(sim.flow,sim.flow.u,0f0; body=sim.body, ϵ=sim.ϵ)
+        @test Array(sim.flow.μ₁) == μ₁
+        sim = Simulation((32,32),(0,0),32; ν=1f-6, ϵ=2, body=AutoBody((x,t)->(x[2]-16)*cθ-(x[1]-16)*sθ), T=Float32, mem=f, u0=(i,x)->i==1 ? cθ : sθ)
+        μ₁ = Array(sim.flow.μ₁); wall_sgs!(sim.flow,sim.flow.u,0f0; body=sim.body, ϵ=sim.ϵ)
+        μ₀,μ₁′ = Array(sim.flow.μ₀),Array(sim.flow.μ₁); band = findall(0 .< μ₀ .< 1)
+        @test all(I -> μ₀[I]^2+sum(abs,μ₁′[I,:])^2 < 1+1f-5, band)
+        @test any(I -> sum(abs,μ₁′[I,:]) > sum(abs,μ₁[I,:]), band)
+    end
+end
+
+# the filtered log-law profile of a known u_τ returns its wall stress u_τ²μ₀(d,ϵ) below the LES region
+@testset "wall_stress! profile" begin
+    for f ∈ arrays, ϵ⁺ ∈ (50f0,2f3)
+        ϵ,uτ = 2f0,5f-2; ν = ϵ*uτ/ϵ⁺; body = AutoBody((x,t)->x[2]-8)
+        sim = Simulation((32,32),(0,0),32; ν, ϵ, body, T=Float32, mem=f, perdir=(1,),
+                         u0=(i,x)->i==1 ? uτ*WaterLily.filtered_reichardt((x[2]-8)/ϵ,ϵ,ϵ⁺) : 0f0)
+        WaterLily.wall_stress!(sim.flow,sim.flow.u,0f0; body, ϵ); σ,u = Array(sim.flow.σ),Array(sim.flow.u)
+        τ = [σ[I]*sqrt(2sum(abs2,WaterLily.S(I,u)))/(WaterLily.μ₀(d,ϵ)*uτ^2) for I ∈ inside(σ) for d ∈ (loc(0,I,Float32)[2]-8,) if d<ϵ && WaterLily.μ₀(d,ϵ)>0.05]
+        @test !isempty(τ) && all(r -> abs(r-1) < 0.05, τ)
+    end
+end

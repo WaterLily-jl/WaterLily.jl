@@ -1,5 +1,9 @@
 # WaterLily.jl release notes
 
+## v1.14
+
+- **Wall-modelled LES**: the `udf` `wall_sgs!` carries the stress of a log-law layer within `ϵ` of the body, so turbulent boundary layers can run on coarse grids, e.g. `sim_step!(sim; udf=wall_sgs!, body=sim.body, ϵ=sim.ϵ)`. Each wall point finds its own `ϵ⁺` from the band velocity, the model switches off where the profile is not log-like (so laminar flow is plain BDIM), and outside the band `νₜ` is Smagorinsky with constant `C` (default 0). `total_force`, `total_moment` and `total_force_and_moment` now take a `udf` and its keywords to include its force; pass `WaterLily.wall_stress!` for the same force at less cost. The internal `face_momentum` takes `f` as its second argument.
+
 ## v1.13
 
 - **The `Simulation` keeps the time** in `sim.clock`, an immutable `Clock` with `t`, `it`, `Δt` (next step) and `Δt⁰` (last step), replacing `flow.Δt::Vector`: `sim.flow.Δt[end]` is `sim.clock.Δt` and `sum(sim.flow.Δt[1:end-1])` is `sim.clock.t`. `mom_step!` returns the next step, flow-level functions take the time as an argument, and older JLD2 checkpoints no longer load. Companion PRs: BiotSavartBCs 1.3, WaterLilyMeshBodies 0.3, LilyPad, ParametricBodies, Pathlines, CoupledSimulations and WaterLily-Examples ([#426](https://github.com/WaterLily-jl/WaterLily.jl/pull/426)).
