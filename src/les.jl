@@ -138,7 +138,7 @@ wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)
 @inline function log_law_slip(d,n,m₀,m₁,ϵ,ϵ⁺)
     u⁺(d) = filtered_reichardt(d/ϵ,ϵ,ϵ⁺)
     m₁∂ₙu⁺ = m₁*fsum(j -> n[j]*(u⁺(d+n[j])-u⁺(d-n[j])),length(n))/2
-    cmax = sqrt(1-m₀^2)/(m₁*sum(abs,n))
+    cmax = min(sqrt(1-m₀^2)/sum(abs,n),ϵ*m₀)/m₁
     m₁∂ₙu⁺>0 ? min((1-m₀)*u⁺(d)/m₁∂ₙu⁺,cmax) : one(d)
 end
 @inline function band_ϵ⁺(x,n,u,V,band)
