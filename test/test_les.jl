@@ -136,14 +136,14 @@ end
 end
 
 # laminar shear keeps the BDIM μ₁, and the log-law slip never breaks the bound μ₀²+(Σⱼ|μ₁ⱼ|)² ≤ 1 (|G| ≤ 1) on a tilted wall
-@testset "wall_sgs! slip" begin
+@testset "wall_slip!" begin
     sθ,cθ = sincos(Float32(π/7))
     for f ∈ arrays
         sim = Simulation((32,32),(0,0),32; ν=1f-2, ϵ=2, body=AutoBody((x,t)->x[2]-16), T=Float32, mem=f, perdir=(1,), u0=(i,x)->i==1 ? x[2]-16 : 0f0)
-        μ₁ = Array(sim.flow.μ₁); wall_sgs!(sim.flow,sim.flow.u,0f0; body=sim.body, ϵ=sim.ϵ)
+        μ₁ = Array(sim.flow.μ₁); wall_slip!(sim,0f0)
         @test Array(sim.flow.μ₁) == μ₁
         sim = Simulation((32,32),(0,0),32; ν=1f-6, ϵ=2, body=AutoBody((x,t)->(x[2]-16)*cθ-(x[1]-16)*sθ), T=Float32, mem=f, u0=(i,x)->i==1 ? cθ : sθ)
-        μ₁ = Array(sim.flow.μ₁); wall_sgs!(sim.flow,sim.flow.u,0f0; body=sim.body, ϵ=sim.ϵ)
+        μ₁ = Array(sim.flow.μ₁); wall_slip!(sim,0f0)
         μ₀,μ₁′ = Array(sim.flow.μ₀),Array(sim.flow.μ₁); band = findall(0 .< μ₀ .< 1)
         @test all(I -> μ₀[I]^2+sum(abs,μ₁′[I,:])^2 < 1+1f-5, band)
         @test any(I -> sum(abs,μ₁′[I,:]) > sum(abs,μ₁[I,:]), band)

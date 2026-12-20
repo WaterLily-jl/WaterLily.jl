@@ -77,22 +77,23 @@ end
     (σ[I]+σ[I-δ(i,I)]+σ[I-δ(j,I)]+σ[I-δ(i,I)-δ(j,I)])/4)*(∂(j,CI(I,i),u)+∂(i,CI(I,j),u))
 
 """
-    wall_sgs!(flow, u, t; body, ϵ, C=0, Δ=1)
+    wall_slip!(sim, t)
 
-`udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of a log-law layer, with
-`ϵ⁺=ϵu_τ/ν` found at each wall point from the band-averaged tangential velocity, and outside `νₜ` is
-[`smagorinsky`](@ref) with constant `C`. Pass `WaterLily.wall_stress!` as the `udf` of `total_force` for the same
-force at less cost.
+`remeasure` hook for wall-modelled LES. Within `sim.ϵ` of the body it scales the BDIM `μ₁` so that the band holds a
+log-law profile, with `ϵ⁺=ϵu_τ/ν` found at each wall point from the band-averaged tangential velocity. Use it with the
+`udf` [`wall_stress!`](@ref), and measure a moving body first:
+
+    sim_step!(sim; remeasure=wall_slip!, udf=wall_stress!, body=sim.body, ϵ=sim.ϵ)
+    sim_step!(sim; remeasure=(sim,t)->(measure!(sim,t); wall_slip!(sim,t)), udf=wall_stress!, body=sim.body, ϵ=sim.ϵ)
 """
-function wall_sgs!(flow,u,t;body,ϵ,C=0,Δ=1)
-    band,R = wall_band(flow,u,t,body,ϵ),bbox(body,inside(flow.p))
-    @loop wall_μ₁!(flow.μ₁,flow.μ₀,I,u,band) over I ∈ R
-    wall_stress!(flow,u,t;body,ϵ,C,Δ,band)
+function wall_slip!(sim,t)
+    (;flow,body) = sim; band = wall_band(flow,flow.u,t,body,sim.ϵ)
+    @loop wall_μ₁!(flow.μ₁,flow.μ₀,I,flow.u,band) over I ∈ bbox(body,inside(flow.p))
 end
 function wall_band(flow,u::AbstractArray{T},t,body,ϵ) where T
     N,ϵ = size(flow.p),T(ϵ)
     period = SVector(ntuple(j -> j ∈ flow.perdir ? N[j]-2 : 0,length(N)))
-    (;body,t,ϵ,ν=flow.ν,table=ϵ⁺_table(ϵ),period)
+    (;body,t=T(t),ϵ,ν=flow.ν,table=ϵ⁺_table(ϵ),period)
 end
 ϵ⁺_table(ϵ::T) where T = ntuple(Val(64)) do k
     ϵ⁺ = T(10)^(8(k-1)/T(63)-2)
@@ -148,8 +149,15 @@ end
         ifelse(s≤g<r,a+(b-a)*(g-s)/(r-s),zero(g))
     end))
 end
-function wall_stress!(flow,u::AbstractArray{T},t;body,ϵ,C=0,Δ=1,band=wall_band(flow,u,t,body,ϵ)) where T
-    C,Δ,σ,R = T(C),T(Δ),flow.σ,bbox(body,inside(flow.p))
+"""
+    wall_stress!(flow, u, t; body, ϵ, C=0, Δ=1)
+
+`udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of the log-law layer set by
+[`wall_slip!`](@ref), and outside `νₜ` is [`smagorinsky`](@ref) with constant `C`. Pass it to `total_force` as well
+to include this stress in the force.
+"""
+function wall_stress!(flow,u::AbstractArray{T},t;body,ϵ,C=0,Δ=1) where T
+    C,Δ,σ,R,band = T(C),T(Δ),flow.σ,bbox(body,inside(flow.p)),wall_band(flow,u,t,body,ϵ)
     flux = C>0 ? (@inside σ[I] = smagorinsky(I,u;Δ,C); inside(σ)) : (fill!(σ,0); grow(R) ∩ inside(σ))
     @loop σ[I] = wall_νₜ(I,u,band,C,Δ) over I ∈ R
     sgs_flux!(flow,u,flux)
