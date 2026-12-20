@@ -158,6 +158,8 @@ sim_time(sim::AbstractSimulation) = time(sim)*sim.U/sim.L
 
 Integrate the simulation `sim` up to dimensionless time `t_end`.
 If `remeasure=true`, the body is remeasured at every time step. Can be set to `false` for static geometries to speed up simulation.
+`remeasure` can also be a function `f(sim,t)`, called before every step in place of `measure!(sim,t)`, with `t` the end of the step.
+Use it to update the body, for example from the fluid forces, and then call `measure!(sim,t)`.
 A user-defined function `udf` can be passed to arbitrarily modify the `::AbstractFlow` during the predictor and corrector steps.
 Keyword arguments of `udf` are passed through `sim_step!`, while `poisson_kwargs` (e.g. `(;tol=1e-4,itmx=10)`) go to the pressure `solver!`.
 """
@@ -170,11 +172,13 @@ function sim_step!(sim::AbstractSimulation,t_end;remeasure=true,max_steps=typema
     end
 end
 function sim_step!(sim::AbstractSimulation;remeasure=true,udf=nothing,poisson_kwargs=(;),kwargs...)
-    remeasure && measure!(sim)
+    remeasure!(sim,remeasure,time(sim)+sim.clock.Δt)
     Δt = mom_step!(sim.flow, sim.pois, sim.clock.t, sim.clock.Δt; udf, poisson_kwargs, kwargs...)
     sim.clock = tick(sim.clock, Δt)
     nothing
 end
+remeasure!(sim,remeasure::Bool,t) = remeasure && measure!(sim,t)
+remeasure!(sim,f,t) = f(sim,t)
 
 """
     measure!(sim::AbstractSimulation,t=time(sim)+sim.clock.Δt)
