@@ -126,8 +126,8 @@ in_band(μ₀,I,i) = 0<μ₀[I,i]<1
 @inline function log_layer_weight(x,n,u,V,band)
     ϵ = band.ϵ
     u₁,u₂ = band_uₜ(x+ϵ*n,n,u,V,band),band_uₜ(x+2ϵ*n,n,u,V,band)
-    growth = u₁'*u₁>0 ? u₁'*u₂/(u₁'*u₁)-1 : zero(ϵ)
-    on = clamp(5(3-4growth)/4,zero(ϵ),one(ϵ))
+    r = u₁'*u₂/max(u₁'*u₁,u₂'*u₂,eps(ϵ))
+    on = clamp(5(7r-4)/4max(r,eps(ϵ)),zero(ϵ),one(ϵ))
     on^2*(3-2on)
 end
 @inline band_uₜ(x,n,u,V,(;ϵ,period)) = convolve(eltype(x)) do ξ
