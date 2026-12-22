@@ -34,8 +34,8 @@ function load!(a::AbstractSimulation, ::Val{:pvd}; kwargs...)
     copyto!(a.flow.p, WaterLily.squeeze(Array(get_data_reshaped(point_data[pressure]))));
     copyto!(a.flow.u, WaterLily.squeeze(components_last(Array(get_data_reshaped(point_data[velocity])))));
     # reset time to work with the new time step
-    a.flow.Δt[end] = PVDFile(fname).timesteps[end]*a.L/a.U
-    push!(a.flow.Δt,WaterLily.CFL(a.flow))
+    Δt = WaterLily.CFL(a.flow)
+    a.clock = typeof(a.clock)(PVDFile(fname).timesteps[end]*a.L/a.U, a.clock.it, Δt, Δt)
     # return a writer if needed
     k = length(PVDFile(fname).timesteps)
     vtkWriter(split(fname,".pvd")[1],PVDFile(fname).directories[1],

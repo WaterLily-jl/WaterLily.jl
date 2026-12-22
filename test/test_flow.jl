@@ -78,7 +78,7 @@
     N = (2^4, 2^4)
     for mem ∈ arrays
         a = Flow(N, U; mem, T=Float32)
-        mom_step!(a, MultiLevelPoisson(a.p,a.μ₀,a.σ))
+        @test mom_step!(a, MultiLevelPoisson(a.p,a.μ₀,a.σ), 0, 0.25) == WaterLily.CFL(a)
         @test L₂(a.u[:,:,1].-U[1]) < 2e-5
         @test L₂(a.u[:,:,2].-U[2]) < 1e-5
     end
@@ -114,7 +114,7 @@ end
 @testset "Convection scheme selection" begin
     # λ is chosen once at Simulation/Flow construction (stored as flow.λ)
     nonuniform(i,x) = i==1 ? sinpi(x[1]/8) : 0*x[1]   # gradients so quick ≠ cds
-    sim(λ,mem) = Simulation((16,16),(1.,0.),16; U=1, T=Float64, mem, perdir=(1,2), uλ=nonuniform, λ)
+    sim(λ,mem) = Simulation((16,16),(1.,0.),16; U=1, T=Float64, mem, perdir=(1,2), u0=nonuniform, λ)
     for mem ∈ arrays
         sim_q, sim_c = sim(quick,mem), sim(cds,mem)
         @test sim_q.flow.λ === quick && sim_c.flow.λ === cds
@@ -176,7 +176,7 @@ end
         coriolis(i,x,t) = i==1 ? 2ω*velocity(2,x,t) : -2ω*velocity(1,x,t)
         centrifugal(i,x,t) = ω^2*(x-x₀)[i]
         g(i,x,t) = coriolis(i,x,t)+centrifugal(i,x,t)
-        udf(a::AbstractFlow,t) = WaterLily.@loop a.f[Ii] += g(last(Ii),loc(Ii,eltype(a.f)),t) over Ii in CartesianIndices(a.f)
+        udf(a::AbstractFlow,t) = WaterLily.@loop a.f[Ii] += g(last(Tuple(Ii)),loc(Ii,eltype(a.f)),t) over Ii in CartesianIndices(a.f)
         simg = Simulation((N,N),velocity,N; g, U=1, T, mem) # use g
         simg,Simulation((N,N),velocity,N; U=1, T, mem),udf
     end
@@ -222,7 +222,7 @@ end
         # anti-phase pair: no net dilatation, so the flux between them is exactly dA₁/dt
         sim = Simulation((128,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,
                          body=circle(SA_F32[32,32],s)+circle(SA_F32[96,32],t->√(2-s(t)^2)))
-        foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim.flow)
+        foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim)
         @test sum(@view sim.flow.u[66,2:65,1]) ≈ 2Float32(π)*R^2*s(t)*ṡ(t) rtol=0.01
     end
 end
@@ -237,7 +237,7 @@ end
         r,ghosts = rand(Float32,size(a.f)),zeros(Float32,size(a.f)); ghosts[[1,end],:,:] .= 1
         ghosts[:,[1,end],:] .= 1; ghosts[:,2,2] .= 1; isempty(perdir) && (ghosts[2,:,1] .= 1)
         copyto!(a.u⁰,rand(Float32,size(a.u))); copyto!(a.μ₁,rand(Float32,size(a.μ₁)))
-        BDIM(r) = (copyto!(a.f,r); fill!(a.u,0); WaterLily.BDIM!(a); Array(a.u))
+        BDIM(r) = (copyto!(a.f,r); fill!(a.u,0); WaterLily.BDIM!(a,0.25f0); Array(a.u))
         @test BDIM(r) == BDIM(r .+ ghosts)
     end
     # a deforming circle in a stream gives the same flow on the periodic boundary and 32 cells from it

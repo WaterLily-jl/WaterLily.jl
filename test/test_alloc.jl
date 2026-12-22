@@ -23,21 +23,21 @@ end
     end
     sim = Sim(Float32(π/36)) # default λ=quick
     sim_step!(sim)
-    noalloc("mom_step! (λ=quick)", @benchmarkable mom_step!($sim.flow, $sim.pois) samples=100)
+    noalloc("mom_step! (λ=quick)", @benchmarkable mom_step!($sim.flow, $sim.pois, $sim.clock.t, $sim.clock.Δt) samples=100)
 
     sim_cds = Sim(Float32(π/36); λ=cds) # convective scheme selected at construction; mom_step! must still specialize
     sim_step!(sim_cds)
-    noalloc("mom_step! (λ=cds)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois) samples=100)
+    noalloc("mom_step! (λ=cds)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois, $sim_cds.clock.t, $sim_cds.clock.Δt) samples=100)
     # explicit LES: the SGS model is a `udf` selected by keyword
-    noalloc("mom_step! (sgs!, νₜ=vreman)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois; udf=sgs!, νₜ=vreman) samples=100)
+    noalloc("mom_step! (sgs!, νₜ=vreman)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois, $sim_cds.clock.t, $sim_cds.clock.Δt; udf=sgs!, νₜ=vreman) samples=100)
     # with a body force the predictor and corrector are compiled on their own: they must specialize on the `udf` too
     sim_g = Sim(Float32(π/36); λ=cds, g=(i,x,t)->i==1 ? 0.1f0 : 0f0)
     sim_step!(sim_g)
-    noalloc("mom_step! (sgs!, g function)", @benchmarkable mom_step!($sim_g.flow, $sim_g.pois; udf=sgs!, νₜ=vreman) samples=100)
+    noalloc("mom_step! (sgs!, g function)", @benchmarkable mom_step!($sim_g.flow, $sim_g.pois, $sim_g.clock.t, $sim_g.clock.Δt; udf=sgs!, νₜ=vreman) samples=100)
 
     sim = Sim(Float32(π/36); perdir=(2,)) # periodic conv_diff! fluxes must not allocate either
     sim_step!(sim)
-    noalloc("mom_step! (perdir=(2,))", @benchmarkable mom_step!($sim.flow, $sim.pois) samples=100)
+    noalloc("mom_step! (perdir=(2,))", @benchmarkable mom_step!($sim.flow, $sim.pois, $sim.clock.t, $sim.clock.Δt) samples=100)
     # concretely typed Simulation and Poisson fields: no runtime dispatch
     noalloc("measure! (perdir=(2,))", @benchmarkable measure!($sim) samples=100)
 end

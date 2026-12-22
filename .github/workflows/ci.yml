@@ -83,6 +83,7 @@ jobs:
           # (--jobs is auto-sized in runtests.jl from Sys.CPU_THREADS / WATERLILY_NTHREADS)
           WATERLILY_NTHREADS: ${{ matrix.backend == 'KernelAbstractions' && '2' || '1' }}
           WATERLILY_BACKENDS: 'cpu'
+          WATERLILY_AQUA: 'false' # the aqua job runs it
         shell: bash
         run: |
           printf "[WaterLily]\nbackend = \"${{ matrix.backend }}\"" > LocalPreferences.toml
@@ -91,3 +92,26 @@ jobs:
       - uses: codecov/codecov-action@v7
         with:
           files: lcov.info
+  # Aqua.jl checks (test/test_aqua.jl): once per Julia version, since they do not depend on the OS
+  # or the backend. The test jobs leave them out with WATERLILY_AQUA.
+  aqua:
+    needs: force
+    if: ${{ !cancelled() && (github.event.pull_request.draft == false || needs.force.outputs.ci == 'true') }}
+    name: Aqua - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - '1.11'
+          - '1.13'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.version }}
+          arch: 'default'
+      - name: Aqua tests
+        shell: bash
+        run: |
+          julia --proj --color=yes -e 'using Pkg; Pkg.instantiate(); Pkg.test(; test_args=["aqua"]);'
