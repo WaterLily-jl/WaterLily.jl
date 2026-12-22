@@ -1,5 +1,9 @@
 # WaterLily.jl release notes
 
+## Unreleased
+
+- `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
+
 ## v1.13
 
 - **The `Simulation` keeps the time** in `sim.clock`, an immutable `Clock` with `t`, `it`, `Δt` (next step) and `Δt⁰` (last step), replacing `flow.Δt::Vector`: `sim.flow.Δt[end]` is `sim.clock.Δt` and `sum(sim.flow.Δt[1:end-1])` is `sim.clock.t`. `mom_step!` returns the next step, flow-level functions take the time as an argument, and older JLD2 checkpoints no longer load. Companion PRs: BiotSavartBCs 1.3, WaterLilyMeshBodies 0.3, LilyPad, ParametricBodies, Pathlines, CoupledSimulations and WaterLily-Examples ([#426](https://github.com/WaterLily-jl/WaterLily.jl/pull/426)).
