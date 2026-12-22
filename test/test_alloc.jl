@@ -59,5 +59,5 @@ end
 
 @testset "perturb! allocations" begin
     sim = Simulation((64,64),(1,0),64;T=Float32); perturb!(sim)
-    @test @allocated(perturb!(sim)) < 1.1sizeof(sim.flow.u) # only the noise, in the type of `u`
+    @test @allocated(perturb!(sim)) < 1.1sizeof(sim.flow.u)
 end

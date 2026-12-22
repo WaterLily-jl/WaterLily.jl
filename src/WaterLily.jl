@@ -194,13 +194,14 @@ sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim
 
 """
     perturb!(sim::AbstractSimulation; noise=0.1)
-Perturb the velocity field of a simulation with `noise` level with respect to velocity scale `U`.
+Perturb the velocity field of a simulation with `noise` level with respect to velocity scale `U`,
+then reapply the boundary conditions.
 """
 function perturb!(sim::AbstractSimulation; noise=0.1)
     (;u,f,uBC,exitBC,perdir) = sim.flow; T = eltype(u)
     copyto!(f,randn(T,size(u)))
     u .+= T(noise*sim.U).*f
-    BC!(u,uBC,exitBC,perdir,time(sim)) # no noise on the domain faces, and ghosts that match the cells
+    BC!(u,uBC,exitBC,perdir,time(sim))
 end
 
 export AbstractSimulation,Simulation,sim_step!,sim_time,measure!,sim_info,perturb!

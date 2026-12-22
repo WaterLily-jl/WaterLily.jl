@@ -80,7 +80,8 @@ end
 @testset "perturb! keeps the BCs" begin
     for mem ∈ arrays, perdir ∈ ((),(1,2))
         sim = Simulation((16,8),(1,0),8;perdir,T=Float32,mem); perturb!(sim)
-        u = Array(sim.flow.u); v = copy(u); WaterLily.BC!(v,(1f0,0f0),false,perdir)
-        @test u == v && !all(u[3:end-1,2:end-1,1] .== 1)
+        u = Array(sim.flow.u); v = copy(u); BC!(v,(1f0,0f0),false,perdir)
+        @test u == v
+        @test any(≠(1),u[inside(sim.flow.p),1])
     end
 end
