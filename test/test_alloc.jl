@@ -2,9 +2,10 @@ using BenchmarkTools, Printf
 
 backend != "SIMD" && throw(ArgumentError("KernelAbstractions backend not allowed to run allocations tests, use SIMD backend"))
 
-# Run benchmark `b`, print the bytes allocated on its best (minimum) run next to the test `case`, and test that it is zero
+# Run benchmark `b`, print the bytes allocated on its best (minimum) run next to the test `case`, and test that it is zero.
+# Three samples however long they take: a single one can be a step in which the solver's iteration history `n` grows
 function noalloc(case, b)
-    tune!(b); r = run(b)
+    tune!(b); r = run(b; samples=3, seconds=600)
     @printf("▶ %-34s %d B\n", case, r.memory)
     @test r.memory == 0
 end
