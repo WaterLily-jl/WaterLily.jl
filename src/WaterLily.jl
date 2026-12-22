@@ -196,7 +196,11 @@ sim_info(sim::AbstractSimulation) = @printf "tU/L=%.4f, Δt=%.3f\n" sim_time(sim
     perturb!(sim::AbstractSimulation; noise=0.1)
 Perturb the velocity field of a simulation with `noise` level with respect to velocity scale `U`.
 """
-perturb!(sim::AbstractSimulation; noise=0.1) = sim.flow.u .+= randn(size(sim.flow.u))*sim.U*noise |> typeof(sim.flow.u).name.wrapper
+function perturb!(sim::AbstractSimulation; noise=0.1)
+    (;u,f) = sim.flow; T = eltype(u)
+    copyto!(f,randn(T,size(u)))
+    u .+= T(noise*sim.U).*f
+end
 
 export AbstractSimulation,Simulation,sim_step!,sim_time,measure!,sim_info,perturb!
 
