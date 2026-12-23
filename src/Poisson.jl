@@ -127,7 +127,7 @@ end
 @inline function gauss_rb(x,r,L,iD,k₀,Iv::CartesianIndex{d}) where {d}
     i = 2*Iv.I[1] - (sum(Base.tail(Iv.I) .- 1) + k₀) % 2 # double the first index and shift for red-black indexing
     I = CartesianIndex(ntuple( j-> j==1 ? i : Iv.I[j], d))
-    i ∈ inside(size(x,1)) && (x[I] = gauss(I,r,L,iD,x)) # with an odd size, the last cell is a ghost for one colour
+    i ≤ last(inside(size(x,1))) && (x[I] = gauss(I,r,L,iD,x)) # with an odd size, the last cell is a ghost for one colour
 end
 
 @inline function half_range(x::AbstractArray{T,N}) where{T,N} # every interior cell of both colours, halved along the first dimension
