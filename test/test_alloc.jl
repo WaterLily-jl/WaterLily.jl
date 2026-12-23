@@ -56,3 +56,8 @@ end
     sim_step!(sim)
     noalloc("sim_step! (aniso, remeasure=true)", @benchmarkable sim_step!($sim; remeasure=true) samples=100) # full step incl. remeasure
 end
+
+@testset "perturb! allocations" begin
+    sim = Simulation((64,64),(1,0),64;T=Float32); perturb!(sim)
+    @test @allocated(perturb!(sim)) < 1.1sizeof(sim.flow.u)
+end
