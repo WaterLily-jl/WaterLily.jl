@@ -58,3 +58,8 @@ end
     shift = 0f0; hook(sim,t) = measure!(sim,t+shift)
     noalloc("sim_step! (aniso, remeasure=hook)", @benchmarkable sim_step!($sim; remeasure=$hook) samples=100)
 end
+
+@testset "perturb! allocations" begin
+    sim = Simulation((64,64),(1,0),64;T=Float32); perturb!(sim)
+    @test @allocated(perturb!(sim)) < 1.1sizeof(sim.flow.u)
+end
