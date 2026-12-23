@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 - `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
 
 ## v1.13

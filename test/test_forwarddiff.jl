@@ -19,6 +19,14 @@
         ref = ForwardDiff.derivative(t -> sum(ForwardDiff.jacobian(y -> rotmap(y, t), x0)), θ0)
         @test ForwardDiff.partials(sum(WaterLily.jacobian(y -> rotmap(y, θd), x0)), 1) ≈ ref
             end
+    let outer_tag = typeof(ForwardDiff.Tag(identity, Float64)),
+        y = ForwardDiff.Dual{outer_tag}(2.0, 1.0), dy = ForwardDiff.Dual{outer_tag}(3.0, 4.0),
+        x = ForwardDiff.Dual{WaterLily._InnerTag}(y, dy)
+        @test WaterLily._iv(x) === y
+        @test WaterLily._iv(y) === y
+        @test WaterLily._ip(x, 1) === dy
+        @test WaterLily._ip(y, 1) === zero(y)
+    end
 
     # Tight kernel-level reproducer of the original GPU bug: call AutoBody.measure
     # inside a @kernel under outer Dual eltype. Without the fix, AutoBody.measure
