@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`_iv`**, the value counterpart of the internal `_ip`: it unwraps a `Dual{_InnerTag}` and returns anything else unchanged, so an outer-tag `Dual` keeps its partials. ParametricBodies uses it to get a curve and its first two derivatives from one evaluation on a nested dual.
+- `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 
 ## v1.13
 

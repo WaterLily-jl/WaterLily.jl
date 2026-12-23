@@ -302,10 +302,7 @@ struct _InnerTag end
 @inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{<:Tag}) = false
 @inline ForwardDiff.:≺(::Type{_InnerTag}, ::Type{_InnerTag}) = false
 
-# Tag-aware partial and value extractors. When `y` is not an `_InnerTag` dual,
-# `f` did not depend on the seeded input: the inner derivative is exactly zero
-# and the value is `y` itself. Without them, an outer-tag `Dual` (from closure
-# capture) would silently leak its outer partial or lose it.
+# Anything but an `_InnerTag` dual is independent of the seeded input, outer-tag duals included
 @inline _ip(y::Dual{_InnerTag}, i::Int) = partials(y, i)
 @inline _ip(y, ::Int) = zero(y)
 @inline _iv(y::Dual{_InnerTag}) = value(y)
