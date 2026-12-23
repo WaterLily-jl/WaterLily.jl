@@ -1,6 +1,6 @@
 @testset "util.jl" begin
     for f ∈ arrays
-        a = zeros(Float32,8,8,2) |> f; b = zeros(Float64,8,8) |> f
+        a = zeros(Float32,10,10,2) |> f; b = zeros(Float64,10,10) |> f
         apply!((i,x)->x[i],a); apply!(x->x[1],b) # offset for start of grid
         @test GPUArrays.@allowscalar all(WaterLily.interp(SVector(2.5f0,1.f0),a) .≈ [2.5f0,1.0f0])
         @test GPUArrays.@allowscalar all(WaterLily.interp(SVector(3.5f0,3.f0),a) .≈ [3.5f0,3.0f0])
@@ -12,8 +12,8 @@
         @test_throws MethodError GPUArrays.@allowscalar WaterLily.interp(SVector(2.5f0,1.f0),b)
         @test GPUArrays.@allowscalar all(WaterLily.interp(SVector(-1.f0,4.f0),a) .≈ Float32[-0.5, 4])
         @test GPUArrays.@allowscalar WaterLily.interp(SVector(10.,10.),b) ≈ 6.0
-        lin(i,x) = x[i]+2x[mod1(i+1,3)]; R = CartesianIndices((2:8,2:8,2:8,1:3))
-        u = zeros(Float32,10,10,10,3) |> f; apply!(lin,u); out = zero(u)
+        lin(i,x) = x[i]+2x[mod1(i+1,3)]; R = CartesianIndices((3:9,3:9,3:9,1:3))
+        u = zeros(Float32,12,12,12,3) |> f; apply!(lin,u); out = zero(u)
         WaterLily.@loop out[Ii] = WaterLily.interp(WaterLily.loc(0,CartesianIndex(Base.front(Tuple(Ii))),eltype(u)) .+ 0.3f0,u)[last(Tuple(Ii))] over Ii ∈ R
         @test all(Array(out)[Ii] ≈ lin(last(Tuple(Ii)),WaterLily.loc(0,CartesianIndex(Base.front(Tuple(Ii))),Float32) .+ 0.3f0) for Ii ∈ R)
 

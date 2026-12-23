@@ -1,3 +1,4 @@
+ring0(a) = [checkbounds(Bool,a,i-1,j-1) ? a[i-1,j-1] : zero(eltype(a)) for i ∈ 1:size(a,1)+2, j ∈ 1:size(a,2)+2] # a layer of zeros around `a`
 function Poisson_setup(poisson,N::NTuple{D};f=Array,T=Float32) where D
     c = ones(T,N...,D) |> f; BC!(c, ntuple(zero,D))
     x = zeros(T,N) |> f; z = copy(x)
@@ -13,15 +14,15 @@ end
 
 @testset "Poisson.jl" begin
     for f ∈ arrays
-        err,pois = Poisson_setup(Poisson,(5,5);f)
-        @test GPUArrays.@allowscalar parent(pois.D)==f(Float32[0 0 0 0 0; 0 -2 -3 -2 0; 0 -3 -4 -3 0;  0 -2 -3 -2 0; 0 0 0 0 0])
-        @test GPUArrays.@allowscalar parent(pois.iD)≈f(Float32[0 0 0 0 0; 0 -1/2 -1/3 -1/2 0; 0 -1/3 -1/4 -1/3 0;  0 -1/2 -1/3 -1/2 0; 0 0 0 0 0])
+        err,pois = Poisson_setup(Poisson,(7,7);f)
+        @test GPUArrays.@allowscalar parent(pois.D)==f(ring0(Float32[0 0 0 0 0; 0 -2 -3 -2 0; 0 -3 -4 -3 0;  0 -2 -3 -2 0; 0 0 0 0 0]))
+        @test GPUArrays.@allowscalar parent(pois.iD)≈f(ring0(Float32[0 0 0 0 0; 0 -1/2 -1/3 -1/2 0; 0 -1/3 -1/4 -1/3 0;  0 -1/2 -1/3 -1/2 0; 0 0 0 0 0]))
         @test err < 1e-5
-        err,pois = Poisson_setup(Poisson,(2^6+2,2^6+2);f)
+        err,pois = Poisson_setup(Poisson,(2^6+4,2^6+4);f)
         @test err < 5e-6          # looser solve at default tol=2e-3 than the old extensive default
         @test pois.n[] < 340
         @test WaterLily.L∞(pois) < 2e-3   # max-norm (L∞) tolerance is met
-        err,pois = Poisson_setup(Poisson,(2^4+2,2^4+2,2^4+2);f)
+        err,pois = Poisson_setup(Poisson,(2^4+4,2^4+4,2^4+4);f)
         @test err < 1e-6
         @test pois.n[] < 40
     end
@@ -50,7 +51,7 @@ end
 end
 
 @testset "Red-black Gauss-Seidel sweeps" begin # every interior cell of the swept colour, also with odd sizes
-    sweep_ref!(ϵ,r,L,iD,k₀) = for I ∈ inside(ϵ); isodd(sum(I.I)+k₀) && (ϵ[I] = WaterLily.gauss(I,r,L,iD,ϵ)); end
+    sweep_ref!(ϵ,r,L,iD,k₀) = for I ∈ inside(ϵ); isodd(sum(I.I .- 1)+k₀) && (ϵ[I] = WaterLily.gauss(I,r,L,iD,ϵ)); end
     for f ∈ arrays, dims ∈ ((10,11),(10,12,8),(10,9,7))
         D = length(dims); L = rand(dims...,D); BC!(L,ntuple(i->0.,D))
         p = Poisson(f(zeros(dims)),f(L),f(rand(dims...))); copyto!(p.r,rand(dims...)); copyto!(p.ϵ,rand(dims...))
@@ -65,34 +66,34 @@ end
 
 @testset "MultiLevelPoisson.jl" begin
     # full-coarsening up/down
-    I = CartesianIndex(4,3,2)
+    I = CartesianIndex(5,4,3)
     @test all(WaterLily.down(J)==I for J ∈ WaterLily.up(I))
-    @test_throws AssertionError("MultiLevelPoisson requires size=a2ⁿ, where n>2") Poisson_setup(MultiLevelPoisson,(15+2,3^4+2))
+    @test_throws AssertionError("MultiLevelPoisson requires size=a2ⁿ, where n>2") Poisson_setup(MultiLevelPoisson,(15+4,3^4+4))
 
-    # semi-coarsening masks: coarsen only divisible (even and >4) directions
-    @test WaterLily.coarsen_mask((18,18,6)) == (true,true,true)
-    @test WaterLily.coarsen_mask((18,18,4)) == (true,true,false) # 4 is not >4
-    @test WaterLily.coarsen_mask((18,17,6)) == (true,false,true) # 17 is odd
+    # semi-coarsening masks: coarsen only divisible (even and >6) directions
+    @test WaterLily.coarsen_mask((20,20,8)) == (true,true,true)
+    @test WaterLily.coarsen_mask((20,20,6)) == (true,true,false) # 6 is not >6
+    @test WaterLily.coarsen_mask((20,19,8)) == (true,false,true) # 19 is odd
     # masked up/down: flagged dims coarsen 2×, rest frozen
     c = (true,true,false); I = CartesianIndex(4,3,5)
     @test all(WaterLily.down(J,c)==I for J ∈ WaterLily.up(I,c))  # down∘up identity
     @test all(J.I[3]==I.I[3] for J ∈ WaterLily.up(I,c))          # frozen direction
     @test collect(WaterLily.up(I,(true,true,true))) == collect(WaterLily.up(I)) # all-true = full coarsening
 
-    err,pois = Poisson_setup(MultiLevelPoisson,(10,10))
-    @test pois.levels[3].D == Float32[0 0 0 0; 0 -2 -2 0; 0 -2 -2 0; 0 0 0 0]
+    err,pois = Poisson_setup(MultiLevelPoisson,(12,12))
+    @test pois.levels[3].D == ring0(Float32[0 0 0 0; 0 -2 -2 0; 0 -2 -2 0; 0 0 0 0])
     @test err < 1e-5
 
-    pois.levels[1].L[5:6,:,1].=0
+    pois.levels[1].L[6:7,:,1].=0
     WaterLily.update!(pois)
-    @test pois.levels[3].D == Float32[0 0 0 0; 0 -1 -1 0; 0 -1 -1 0; 0 0 0 0]
+    @test pois.levels[3].D == ring0(Float32[0 0 0 0; 0 -1 -1 0; 0 -1 -1 0; 0 0 0 0])
 
     for f ∈ arrays
-        err,pois = Poisson_setup(MultiLevelPoisson,(2^6+2,2^6+2);f)
+        err,pois = Poisson_setup(MultiLevelPoisson,(2^6+4,2^6+4);f)
         @test err < 1e-6
         @test pois.n[] ≤ 4
         @test WaterLily.L∞(pois.levels[1]) < 2e-3   # max-norm (L∞) tolerance is met at default tol=2e-3
-        err,pois = Poisson_setup(MultiLevelPoisson,(2^4+2,2^4+2,2^4+2);f)
+        err,pois = Poisson_setup(MultiLevelPoisson,(2^4+4,2^4+4,2^4+4);f)
         @test err < 1e-6
         @test pois.n[] ≤ 3
     end

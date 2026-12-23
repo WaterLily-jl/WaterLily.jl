@@ -38,7 +38,8 @@ end
 # Reference conv_diff! with branching upwind fluxes and one loop per boundary, component and direction (`flow` test file)
 module RefLoops
 using WaterLily
-using WaterLily: @loop, ϕ, ∂, CI, CIj, size_u, inside_u, face
+using WaterLily: @loop, ϕ, ∂, CI, CIj, size_u, face # on arrays with one ghost per side
+inside_u(N,j) = CartesianIndices(ntuple(i -> i==j ? (3:N[i]-1) : (2:N[i]), length(N)))
 ϕu(a,I,f,u,λ) = @inbounds u>0 ? u*λ(f[I-2δ(a,I)],f[I-δ(a,I)],f[I]) : u*λ(f[I+δ(a,I)],f[I],f[I-δ(a,I)])
 ϕuP(a,Ip,I,f,u,λ) = @inbounds u>0 ? u*λ(f[Ip],f[I-δ(a,I)],f[I]) : u*λ(f[I+δ(a,I)],f[I],f[I-δ(a,I)])
 ϕuL(a,I,f,u,λ) = @inbounds u>0 ? u*ϕ(a,I,f) : u*λ(f[I+δ(a,I)],f[I],f[I-δ(a,I)])

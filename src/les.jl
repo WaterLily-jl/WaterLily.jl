@@ -61,9 +61,9 @@ function sgs!(flow, u::AbstractArray{T}, t; νₜ=smagorinsky, Δ=1, kwargs...) 
     kw = map(x -> x isa Number ? T(x) : x, (;Δ,kwargs...))
     @inside σ[I] = νₜ(I,u;kw...)
     for j ∈ 1:n # νₜ in the ghost cells: periodic image, or the nearest cell
-        l,r = j in flow.perdir ? (N[j]-1,2) : (2,N[j]-1)
-        @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,1,j)
-        @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,N[j],j)
+        lo,hi = extrema(inside(N[j])); l,r = j in flow.perdir ? (hi,lo) : (lo,hi)
+        @loop σ[I] = σ[CIj(j,I,l)] over I ∈ face(N,lo-1,j)
+        @loop σ[I] = σ[CIj(j,I,r)] over I ∈ face(N,hi+1,j)
     end
     for i ∈ 1:n, j ∈ 1:n # upper minus lower flux of each momentum cell
         @loop flow.f[I,i] += νₜ2S(i,j,I+δ(j,I),σ,u)-νₜ2S(i,j,I,σ,u) over I ∈ inside(σ)

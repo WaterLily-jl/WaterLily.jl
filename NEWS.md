@@ -1,5 +1,10 @@
 # WaterLily.jl release notes
 
+## v2.0
+
+- **Breaking: two ghost cells per side** instead of one. Arrays have `N+4` cells per direction, the interior is `3:N+2`, `loc(0,I)` is `I .- 2.5` and the lower domain face is index 3. Code written with `inside`, `inside_u(dims)` and `loc` is not affected; code with literal indices or `size(p) .- 2` is, and can use the new constant `WaterLily.nghost` and `inside(n)`, the interior indices along a direction of `n` cells. The outer ghosts of the velocity are filled by the new `outerBC!` (a copy in periodic directions, a linear extrapolation elsewhere), which `BC!` calls and code that sets velocity ghosts on its own must call, so `conv_diff!` is a single loop per component and direction, without its work array `Φ`: `ϕuP`, `ϕuL`, `ϕuR`, `boundary_type`, `face_flux`, `inside_u(dims,j)` and the `perdir` keyword of `conv_diff!` are removed. Results are the same to round-off.
+- **Breaking:** JLD2 files of earlier versions hold one ghost cell per side, and `load!` refuses them.
+
 ## v1.14
 
 - **Bodies on a domain boundary**: `BDIM!` now applies the homogeneous domain BCs to the flux sum in `flow.f` before `μddn` reads its ghosts (periodic copy, mirror of the tangential components, zero in the wall-normal faces), and `δv(L,I,perdir)` keeps the opposite-face rule to the domain faces zeroed by `BC!`, so a body crossing a periodic boundary gives the same flow as the same body in the interior. `project_source(I,u,V,L,perdir)` takes the periodic directions; both default to `perdir=()`, so existing calls work. Results of runs with a body on a periodic boundary change, and those of a body touching a wall change slightly ([#429](https://github.com/WaterLily-jl/WaterLily.jl/pull/429)).

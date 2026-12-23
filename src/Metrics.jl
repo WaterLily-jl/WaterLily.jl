@@ -157,7 +157,7 @@ function pressure_force(p::AbstractArray{T},df,body,t=0,ϵ=1) where T
 end
 @inline ∇μ₀(body,I::CartesianIndex{D},t,ϵ,R,N) where D = fSV(i->μ₀ᵢ(body,I+δ(i,I),i,t,ϵ,R,N)-μ₀ᵢ(body,I,i,t,ϵ,R,N),D)
 @inline μ₀ᵢ(body,I,i,t,ϵ::T,R,N) where T = # μ₀=1 outside bbox, but domain faces are measured
-    I∈R || I[i]==N[i] ? μ₀(T(sdf(body,loc(i,I,T),t;fastd²=(1+ϵ)^2)),ϵ) : one(T)
+    I∈R || I[i]==last(inside(N[i]))+1 ? μ₀(T(sdf(body,loc(i,I,T),t;fastd²=(1+ϵ)^2)),ϵ) : one(T)
 
 """
     S(I::CartesianIndex,u)
@@ -194,10 +194,10 @@ to evolve `flow.u⁰` to `flow.u`.
 total_force(sim) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
 total_force(flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ)))
 function body_momentum!(a,body,t,Δt,ϵ,x₀=nothing)
-    T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
+    T,R = eltype(a.p),bbox(body,inside(a.p))
     ϵ,t,Δt,g = T(ϵ),T(t),T(Δt),acceleration(a.g,a.uBC)
     moving = Val(any(!iszero,a.V))
-    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
+    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,Δt,g,body,ϵ,t,moving)) over I ∈ R
     R
 end
 lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
@@ -206,10 +206,10 @@ lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
 @inline lever(I::CartesianIndex{D},x₀,m) where D = sum(ntuple(i->cross(loc(i,I,eltype(m))-x₀,fSV(j->ifelse(j==i,m[i],zero(eltype(m))),D)),D))
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
-@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
+@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,Δt,g,body,ϵ,t,moving)
     I,i,x = CI(Base.front(Tuple(Ii))),last(Tuple(Ii)),loc(Ii,eltype(p))
     (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
-    r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
+    r = sum(ntuple(j->flux(j,Ii,u,ν,λ)-flux(j,Ii+δ(j,Ii),u,ν,λ),ndims(p)))
     r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
 end
 @inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
@@ -290,7 +290,7 @@ struct MeanFlow{T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Mf}
         new{T,typeof(P),typeof(U),typeof(UU)}(P,U,UU,T[t_init],uu_stats)
     end
     function MeanFlow(N::NTuple{D}; mem=Array, T=Float32, t_init=0, uu_stats=false) where {D}
-        Ng, b = N .+ 2, get_backend(mem([zero(T)]))
+        Ng, b = N .+ 2nghost, get_backend(mem([zero(T)]))
         P = zeros_on(b, T, Ng)
         U = zeros_on(b, T, (Ng..., D))
         UU = uu_stats ? zeros_on(b, T, (Ng..., D, D)) : nothing

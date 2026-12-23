@@ -6,9 +6,6 @@
 @fastmath @inline cds(u,c,d) = (c+d)/2
 
 @inline ϕu(a,I,f,u,λ) = (p = u>0; @inbounds u*λ(ifelse(p,f[I-2δ(a,I)],f[I+δ(a,I)]),ifelse(p,f[I-δ(a,I)],f[I]),ifelse(p,f[I],f[I-δ(a,I)])))
-@inline ϕuP(a,Ip,I,f,u,λ) = (p = u>0; @inbounds u*λ(ifelse(p,f[Ip],f[I+δ(a,I)]),ifelse(p,f[I-δ(a,I)],f[I]),ifelse(p,f[I],f[I-δ(a,I)])))
-@inline ϕuL(a,I,f,u,λ) = @inbounds u*ifelse(u>0,ϕ(a,I,f),λ(f[I+δ(a,I)],f[I],f[I-δ(a,I)]))
-@inline ϕuR(a,I,f,u,λ) = @inbounds u*ifelse(u<0,ϕ(a,I,f),λ(f[I-2δ(a,I)],f[I-δ(a,I)],f[I]))
 
 @fastmath @inline function div(I::CartesianIndex{m},u) where {m}
     init=zero(eltype(u))
@@ -27,7 +24,7 @@ end
 @fastmath @inline median(a,b,c) = max(min(a,b),min(max(a,b),c))
 
 """
-    conv_diff!(r,u,Φ,λ;ν=0.1,perdir=())
+    conv_diff!(r,u,λ;ν=0.1)
 
 Accumulate the convective and diffusive momentum flux of the Navier-Stokes equations
 
@@ -37,47 +34,19 @@ for the velocity field `u` into `r`.
 
 - `r`: convective and viscous force vector, overwritten.
 - `u`: velocity field to take the fluxes of.
-- `Φ`: dummy work array.
 - `λ`: convective interpolation scheme `λ(u,c,d)`, e.g. `quick`, `cds` or `vanLeer`.
 - `ν`: kinematic viscosity.
-- `perdir`: tuple of periodic directions.
 """
-function conv_diff!(r,u,Φ,λ::F;ν=0.1,perdir=()) where {F}
+function conv_diff!(r,u,λ::F;ν=0.1) where {F}
     fill!(r,zero(eltype(r)))
-    N,n = size_u(u)
-    for j ∈ 1:n
-        for i ∈ 1:n # inner cells
-            @loop (Φ[I] = flux(j,CI(I,i),u,ν,λ); r[I,i] += Φ[I]) over I ∈ inside_u(N,j)
-            @loop r[I-δ(j,I),i] -= Φ[I] over I ∈ inside_u(N,j)
-        end
-        boundaries!(r,u,ν,j,N,λ,boundary_type(j,perdir))
+    n = last(size(u))
+    for j ∈ 1:n, i ∈ 1:n # lower minus upper flux of each cell
+        @loop r[I,i] += flux(j,CI(I,i),u,ν,λ)-flux(j,CI(I+δ(j,I),i),u,ν,λ) over I ∈ inside_u(u)
     end
 end
-@fastmath @inline function flux(j,Ii,u,ν,λ,c=ϕu,Ip...)
+@fastmath @inline function flux(j,Ii,u,ν,λ)
     I,i = CI(Base.front(Tuple(Ii))),last(Tuple(Ii))
-    c(j,Ip...,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
-end
-
-# Boundary types of the fluxes on the domain faces normal to `j`
-struct Neumann end
-struct Periodic end
-boundary_type(j,perdir) = j in perdir ? Periodic() : Neumann()
-
-# Fluxes on domain boundaries normal to `j`
-function boundaries!(r,u,ν,j,N,λ,bc)
-    R = CartesianIndices((ntuple(k -> k==j ? (2:2) : (2:N[k]), length(N))...,1:length(N)))
-    Nj = N[j]
-    @loop boundary!(r,Ii,u,ν,j,Nj,λ,bc) over Ii ∈ face(R,j)
-end
-@fastmath @inline function boundary!(r,Ii,u,ν,j,N,λ,bc)
-    @inbounds r[Ii] += face_flux(j,Ii,u,ν,λ,N,bc)
-    @inbounds r[CIj(j,Ii,N-1)] -= face_flux(j,CIj(j,Ii,N),u,ν,λ,N,bc)
-end
-# The flux through face `j` of `Ii` that `conv_diff!` uses, with the domain forms on faces 2 and N
-@inline face_flux(j,Ii,u,ν,λ,N,::Neumann) = Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuL) : Ii[j]==N ? flux(j,Ii,u,ν,λ,ϕuR) : flux(j,Ii,u,ν,λ)
-@inline function face_flux(j,Ii,u,ν,λ,N,::Periodic)
-    Ii = Ii[j]==N ? CIj(j,Ii,2) : Ii
-    Ii[j]==2 ? flux(j,Ii,u,ν,λ,ϕuP,CIj(j,Ii,N-2)) : flux(j,Ii,u,ν,λ)
+    ϕu(j,Ii,u,ϕ(i,CI(I,j),u),λ) - ν*∂(j,Ii,u)
 end
 
 """
@@ -138,7 +107,7 @@ struct Flow{D, T, Sf<:AbstractArray{T}, Vf<:AbstractArray{T}, Tf<:AbstractArray{
     function Flow(N::NTuple{D}, uBC; mem=Array, ν=0., g=nothing,
             u0=nothing, perdir=(), exitBC=false, λ=quick, T=Float32) where D
         uBC isa Tuple && (uBC = T.(uBC)) # same type for all components: `uBC[i]` must be type-stable in GPU kernels
-        Ng = N .+ 2
+        Ng = N .+ 2nghost
         Nd = (Ng..., D)
         isnothing(u0) && (u0 = ic_function(uBC))
         b = get_backend(mem([zero(T)])) # the device of `mem`; the fields are allocated with `zeros_on`
@@ -193,7 +162,7 @@ Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `
 `t₀` is the start of the step and `Δt` its size; the domain BCs are enforced at `t₀+Δt` by `mom_project!`.
 """
 function mom_predict!(a::AbstractFlow, t₀, Δt; udf::F=nothing, kwargs...) where F
-    conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
+    conv_diff!(a.f,a.u⁰,a.λ;ν=a.ν)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
     BDIM!(a,Δt)
@@ -206,7 +175,7 @@ Corrector phase of `mom_step!`: advect under the projected `u` at the end time `
 with the convective scheme `a.λ`, apply BDIM and blend with the trapezoidal weight.
 """
 function mom_correct!(a::AbstractFlow, t, Δt; udf::F=nothing, kwargs...) where F
-    conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
+    conv_diff!(a.f,a.u,a.λ;ν=a.ν)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
     BDIM!(a,Δt,2)
@@ -234,7 +203,7 @@ function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwarg
 end
 
 function CFL(a::AbstractFlow;Δt_max=10)
-    fill!(a.σ,0) # the ghosts hold scratch values (such as the fluxes of conv_diff!)
+    fill!(a.σ,0) # the ghosts may hold scratch values
     @inside a.σ[I] = flux_out(I,a.u)
     min(Δt_max,inv(maximum(a.σ)+5a.ν))
 end

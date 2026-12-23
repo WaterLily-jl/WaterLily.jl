@@ -40,7 +40,7 @@ end
 
     # check sdf on arrays and that it recovers set arithmetic identity
     for f ∈ arrays
-        p = zeros(Float32,4,5) |> f; measure_sdf!(p,(body1 ∩ body2) ∪ body1)
+        p = zeros(Float32,6,7) |> f; measure_sdf!(p,(body1 ∩ body2) ∪ body1)
         for I ∈ inside(p)
             @test GPUArrays.@allowscalar p[I]≈sdf(body1,loc(0,I,Float32))
         end

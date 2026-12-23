@@ -51,7 +51,7 @@
         # Mixed-type `uBC` and tuple `u0` are converted to T (they are indexed inside GPU kernels)
         sim = Simulation(nm,(1.0,0),radius; u0=(1,0.5), T, mem, exitBC)
         @test sim.flow.uBC === (T(1),T(0))
-        @test all(sim.flow.u[3:end-2,3:end-2,2] .== T(0.5))
+        @test all(sim.flow.u[4:end-3,4:end-3,2] .== T(0.5))
     end
     # Test flow_ctor factory: explicit lambda wrapping Flow produces a working simulation
     sim = Simulation(nm,(1,0),radius; body=AutoBody(circle), ν, T,
@@ -74,5 +74,5 @@
 
     # `u0` sets the interior initial velocity
     simu0 = Simulation((16,16),(1,0),16; u0=(i,x)->i==1 ? 2f0 : 0f0, T=Float32)
-    @test all(≈(2f0), simu0.flow.u[3:14,3:14,1])
+    @test all(≈(2f0), simu0.flow.u[4:15,4:15,1])
 end

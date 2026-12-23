@@ -1,5 +1,5 @@
 @inline _interp_clamp(x::SVector{D,T}, sz::NTuple{D,Int}) where {D,T} =
-    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2)) for d in 1:D)
+    SVector{D,T}(clamp(x[d], zero(T), T(sz[d] - 2nghost)) for d in 1:D)
 
 """
     interp(x::SVector, arr::AbstractArray)
@@ -9,8 +9,8 @@ Note: This routine works for any number of dimensions.
 
 To interpolate from an `arr<:GPUArray`, the call for `interp` should be broadcasted over the coordinates `x` as follows:
 ```julia
-p = CUDA.rand(10,18)
-u = CUDA.rand(10,18,2)
+p = CUDA.rand(12,20)
+u = CUDA.rand(12,20,2)
 x = CuArray([SA_F32[i-1.5, 2i+0.5] for i in 1:8])
 WaterLily.interp.(x, Ref(p)) # Broadcast
 WaterLily.interp.(x, Ref(u)) # Broadcast (x=[-0.5,2.5] is shifted to [0,2.5] because we are in a vector field)
@@ -24,7 +24,7 @@ function interp(x::SVector{D,T}, varr::AbstractArray{T}) where {D,T}
 end
 interp(x::SVector{D,T}, arr::AbstractArray{T,D}) where {D,T} = _interp(_interp_clamp(x, size(arr)), arr)
 function _interp(x::SVector{D,T}, arr::AbstractArray{T}, c...) where {D,T}
-    x = x .+ 1.5f0; I = floor.(Int,x); y = x.-I
+    x = x .+ (nghost+0.5f0); I = floor.(Int,x); y = x.-I
     sum(ntuple(Val(1<<D)) do k
         o = ntuple(d -> ((k-1)>>(d-1)) & 1, D)
         @inbounds arr[CartesianIndex(Tuple(I) .+ o), c...] * prod(ntuple(d -> o[d]==1 ? y[d] : 1-y[d], D))

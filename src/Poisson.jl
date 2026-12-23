@@ -53,7 +53,7 @@ end
 # Solid fraction 1+diag/2d, except a domain face zeroed by `BC!` (none in `perdir`) takes the opposite face's value
 @fastmath @inline δv(L,I::CartesianIndex{d},perdir=()) where d = 1-sum(_tuple_inl(Val(d)) do i
     a,b = @inbounds L[I,i],L[I+δ(i,I),i]
-    i ∉ perdir && I.I[i] ∈ (2,size(L,i)-1) && iszero(a*b) ? max(a,b) : (a+b)/2
+    i ∉ perdir && I.I[i] ∈ extrema(inside(size(L,i))) && iszero(a*b) ? max(a,b) : (a+b)/2
 end)/d
 @inline project_source(I,u,V,L,perdir=()) = div(I,u)-δv(L,I,perdir)*div(I,V) # flow divergence, not BDIM-ϵ stretching
 
@@ -125,13 +125,13 @@ end
 end
 
 @inline function gauss_rb(x,r,L,iD,k₀,Iv::CartesianIndex{d}) where {d}
-    i = 2*Iv.I[1] - 1 - (sum(Base.tail(Iv.I)) + k₀) % 2 # double the first index and shift for red-black indexing
+    i = 2*Iv.I[1] - (sum(Base.tail(Iv.I) .- 1) + k₀) % 2 # double the first index and shift for red-black indexing
     I = CartesianIndex(ntuple( j-> j==1 ? i : Iv.I[j], d))
-    i < size(x,1) && (x[I] = gauss(I,r,L,iD,x)) # with an odd size, the last cell is a ghost for one colour
+    i ∈ inside(size(x,1)) && (x[I] = gauss(I,r,L,iD,x)) # with an odd size, the last cell is a ghost for one colour
 end
 
 @inline function half_range(x::AbstractArray{T,N}) where{T,N} # every interior cell of both colours, halved along the first dimension
-    return CartesianIndices(ntuple( i-> i==1 ? (2:cld(size(x,i),2)) : (2:size(x,i)-1), N)) # so a colour's cells along a line have stride 2
+    return CartesianIndices(ntuple( i-> i==1 ? (1+nghost÷2:cld(size(x,i)-nghost,2)) : inside(size(x,i)), N)) # so a colour's cells along a line have stride 2
 end
 
 """
