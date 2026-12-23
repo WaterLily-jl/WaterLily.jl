@@ -1,8 +1,10 @@
 # WaterLily.jl release notes
 
-## v1.14
+## Unreleased
 
-- **Bodies on a domain boundary**: `BDIM!` now applies the homogeneous domain BCs to the flux sum in `flow.f` before `μddn` reads its ghosts (periodic copy, mirror of the tangential components, zero in the wall-normal faces), and `δv(L,I,perdir)` keeps the opposite-face rule to the domain faces zeroed by `BC!`, so a body crossing a periodic boundary gives the same flow as the same body in the interior. `project_source(I,u,V,L,perdir)` takes the periodic directions; both default to `perdir=()`, so existing calls work. Results of runs with a body on a periodic boundary change, and those of a body touching a wall change slightly ([#429](https://github.com/WaterLily-jl/WaterLily.jl/pull/429)).
+- `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
+- `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
+- A body on a periodic boundary gives the same flow as in the interior: `BDIM!` sets the ghosts of `flow.f` before reading them, and `δv` skips the opposite-face rule in periodic directions ([#429](https://github.com/WaterLily-jl/WaterLily.jl/pull/429)).
 
 ## v1.13
 
