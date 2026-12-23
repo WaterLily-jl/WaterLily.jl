@@ -237,7 +237,7 @@ face(R::CartesianIndices{N},j) where N = (i=only(R.indices[j]); MappedArr(J->ins
 face(dims::NTuple,i,j,low=1) = face(slice(dims,i,j,low),j)
 
 """
-    BC!(a,U,saveexit=false,perdir=(),t=0)
+    BC!(a,U,saveexit=false,perdir=(),t=0;outer=true)
 
 Apply boundary conditions to the ghost cells of a _vector_ field. A Dirichlet
 condition `a[I,i]=U[i]` is applied to the vector component _normal_ to the domain
@@ -247,10 +247,10 @@ A zero Neumann condition is applied to the tangential components.
 so a convective outflow set by `exitBC!` is kept and every other face is always overwritten.
 `perdir` lists the dimensions using periodic BCs instead.
 `t` is passed to `U` when it is a function `(i,x,t)->...`.
-The outer ghosts are filled by `outerBC!`.
+The outer ghosts are filled by `outerBC!` unless `outer=false`; only the convective fluxes read them.
 """
-BC!(a,U,saveexit=false,perdir=(),t=0) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t)
-function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
+BC!(a,U,saveexit=false,perdir=(),t=0;outer=true) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t;outer)
+function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0;outer=true)
     N,n = size_u(a)
     for i ∈ 1:n, j ∈ 1:n
         lo,hi = extrema(inside(N[j])) # the inner ghosts are lo-1 and hi+1
@@ -269,7 +269,7 @@ function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
             end
         end
     end
-    outerBC!(a,perdir)
+    outer && outerBC!(a,perdir)
 end
 
 """

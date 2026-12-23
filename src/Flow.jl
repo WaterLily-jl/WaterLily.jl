@@ -150,7 +150,7 @@ end
 
 zeroBC(i,x,t) = zero(eltype(x))
 function BDIM!(a::AbstractFlow,Δt,s=1)
-    BC!(a.f,zeroBC,false,a.perdir) # μddn reads the ghosts of a.f, which conv_diff! does not fill
+    BC!(a.f,zeroBC,false,a.perdir;outer=false) # μddn reads the inner ghosts of a.f, which conv_diff! does not fill
     @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
@@ -190,7 +190,7 @@ the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predict
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
 function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t;outer=false) # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
     dt = Δt/w; b.x .*= dt                          # initial pressure solution
     @inside b.z[I] = project_source(I,a.u,a.V,b.L,a.perdir)
