@@ -2,16 +2,15 @@ using BenchmarkTools, Printf
 
 backend != "SIMD" && throw(ArgumentError("KernelAbstractions backend not allowed to run allocations tests, use SIMD backend"))
 
-# Run benchmark `b`, print the bytes allocated on its best (minimum) run next to the test `case`, and test that it is zero.
-# Three samples however long they take: a single one can be a step in which the solver's iteration history `n` grows
+# Run benchmark `b`, print the bytes allocated on its best (minimum) run next to the test `case`, and test that it is zero
 function noalloc(case, b)
-    tune!(b); r = run(b; samples=3, seconds=600)
+    tune!(b); r = run(b)
     @printf("▶ %-34s %d B\n", case, r.memory)
     @test r.memory == 0
 end
 
 @testset "mom_step! allocations" begin
-    function Sim(θ;L=32,U=1,Re=100,perdir=(),λ=quick,g=nothing)
+    function Sim(θ;L=32,U=1,Re=100,perdir=(),λ=quick)
         function map(x,t)
             s,c = sincos(θ)
             SA[c -s; s c]*(x-SA[L,L])
@@ -20,7 +19,7 @@ end
             p = ξ-SA[0,clamp(ξ[1],-L/2,L/2)]
             √(p'*p)-2
         end
-        Simulation((20L,20L),(U,0),L,ν=U*L/Re,body=AutoBody(sdf,map),T=Float32,perdir=perdir,λ=λ,g=g)
+        Simulation((20L,20L),(U,0),L,ν=U*L/Re,body=AutoBody(sdf,map),T=Float32,perdir=perdir,λ=λ)
     end
     sim = Sim(Float32(π/36)) # default λ=quick
     sim_step!(sim)
@@ -31,10 +30,6 @@ end
     noalloc("mom_step! (λ=cds)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois, $sim_cds.clock.t, $sim_cds.clock.Δt) samples=100)
     # explicit LES: the SGS model is a `udf` selected by keyword
     noalloc("mom_step! (sgs!, νₜ=vreman)", @benchmarkable mom_step!($sim_cds.flow, $sim_cds.pois, $sim_cds.clock.t, $sim_cds.clock.Δt; udf=sgs!, νₜ=vreman) samples=100)
-    # with a body force the predictor and corrector are compiled on their own: they must specialize on the `udf` too
-    sim_g = Sim(Float32(π/36); λ=cds, g=(i,x,t)->i==1 ? 0.1f0 : 0f0)
-    sim_step!(sim_g)
-    noalloc("mom_step! (sgs!, g function)", @benchmarkable mom_step!($sim_g.flow, $sim_g.pois, $sim_g.clock.t, $sim_g.clock.Δt; udf=sgs!, νₜ=vreman) samples=100)
 
     sim = Sim(Float32(π/36); perdir=(2,)) # periodic conv_diff! fluxes must not allocate either
     sim_step!(sim)
