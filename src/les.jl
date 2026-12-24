@@ -163,10 +163,39 @@ function wall_stress!(flow,u::AbstractArray{T},t;body,ϵ,C=0,Δ=1) where T
 end
 grow(R,o=oneunit(first(R))) = first(R)-o:last(R)+o
 @inline function wall_νₜ(I,u,band,C,Δ)
-    (;body,t,ϵ,ν) = band
+    (;body,t,ϵ) = band
     x = loc(0,I,typeof(t)); d,n,V = measure(body,x,t;fastd²=(3ϵ/2)^2); xw = x-d*n
     les,strain = μ₀(d-5ϵ/4,ϵ/4),sqrt(2sum(abs2,S(I,u)))
     τ = (1-les)*μ₀(d,ϵ)
-    τ>0 && (τ *= log_layer_weight(xw,n,u,V,band)*(ν*band_ϵ⁺(xw,n,u,V,band)/ϵ)^2)
+    τ>0 && (τ *= wall_τ(xw,n,u,V,band))
     min(τ/(strain+eps(strain)),one(τ))+les*(C*Δ)^2*strain
+end
+@inline wall_τ(x,n,u,V,band) = log_layer_weight(x,n,u,V,band)*(band.ν*band_ϵ⁺(x,n,u,V,band)/band.ϵ)^2
+"""
+    wall_kick!(sim, t)
+
+Add a random divergence-free velocity at `ϵ<d<2ϵ`, scaled with the local wall stress, to hand over turbulence to the
+resolved flow. Use it after [`wall_slip!`](@ref):
+
+    sim_step!(sim; remeasure=(sim,t)->(wall_slip!(sim,t); wall_kick!(sim,t)), udf=wall_stress!, body=sim.body, ϵ=sim.ϵ)
+"""
+function wall_kick!(sim,t)
+    (;flow,body,ϵ,U) = sim; (;u,f,perdir) = flow; T = eltype(u)
+    band,R,a,s = wall_band(flow,u,t,body,ϵ),bbox(body,inside(flow.p)),T(sim.clock.Δt/0.3),T(t*U/2ϵ)
+    @loop f[I,:] .= wall_ψ(I,u,s,band) over I ∈ grow(R)
+    for i ∈ 1:3
+        @loop u[I,i] += a*curl(i,I+oneunit(I)-δ(i,I),f) over I ∈ R
+    end
+    perBC!(u,perdir)
+end
+# random potential: component `k` is on the `k`-edge ending at the lower corner of cell `I`
+@inline function wall_ψ(I::CartesianIndex{3},u::AbstractArray{T},s,band) where T
+    (;body,t,ϵ,period) = band
+    x = wrap(loc(0,I,T).-one(T)/2,period); d,n,V = measure(body,x,t;fastd²=(5ϵ/2)^2)
+    ϵ/2<d<5ϵ/2 || return zero(x)
+    τ = wall_τ(x-d*n,n,u,V,band)
+    SVector(ntuple(Val(3)) do k
+        η = (2d-n[k])/ϵ-3
+        abs(η)<1 ? τ*kern(η)*noise(push(x/2ϵ,s),push(round.(Int,period/2ϵ),0),k) : zero(T)
+    end)
 end
