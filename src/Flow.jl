@@ -179,7 +179,9 @@ Returns the next time step, `CFL(a)`.
     CFL(a)
 end
 
-function BDIM!(a::AbstractFlow,Δt,s=1)
+zeroBC(i,x,t) = zero(eltype(x))
+@noinline function BDIM!(a::AbstractFlow,Δt,s=1)
+    BC!(a.f,zeroBC,false,a.perdir) # μddn reads the ghosts of a.f, which conv_diff! does not fill
     @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
@@ -222,7 +224,7 @@ function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwarg
     BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
     dt = Δt/w; b.x .*= dt                          # initial pressure solution
-    @inside b.z[I] = project_source(I,a.u,a.V,b.L)
+    @inside b.z[I] = project_source(I,a.u,a.V,b.L,a.perdir)
     solver!(b; kwargs...)
     for i ∈ 1:ndims(a.p)  # apply solution and unscale to recover pressure
         @loop a.u[I,i] -= b.L[I,i]*∂(i,I,b.x) over I ∈ inside(b.x)

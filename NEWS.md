@@ -4,6 +4,7 @@
 
 - `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 - `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
+- A body on a periodic boundary gives the same flow as in the interior: `BDIM!` sets the ghosts of `flow.f` before reading them, and `δv` skips the opposite-face rule in periodic directions ([#429](https://github.com/WaterLily-jl/WaterLily.jl/pull/429)).
 
 ## v1.13
 
