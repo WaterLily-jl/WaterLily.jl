@@ -76,3 +76,12 @@
     simu0 = Simulation((16,16),(1,0),16; u0=(i,x)->i==1 ? 2f0 : 0f0, T=Float32)
     @test all(≈(2f0), simu0.flow.u[4:15,4:15,1])
 end
+
+@testset "perturb! keeps the BCs" begin
+    for mem ∈ arrays, perdir ∈ ((),(1,2))
+        sim = Simulation((16,8),(1,0),8;perdir,T=Float32,mem); perturb!(sim)
+        u = Array(sim.flow.u); v = copy(u); BC!(v,(1f0,0f0),false,perdir)
+        @test u == v
+        @test any(≠(1),u[inside(sim.flow.p),1])
+    end
+end
