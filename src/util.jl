@@ -31,6 +31,24 @@ function _interp(x::SVector{D,T}, arr::AbstractArray{T}, c...) where {D,T}
     end)
 end
 
+wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)
+
+"""
+    noise(x::SVector, period, seed)
+
+Smooth random noise at `x≥0` with zero mean, unit variance and unit length scale. It repeats every `period[i]` along
+direction `i`, or never where `period[i]` is 0.
+"""
+@inline noise(x::SVector{D,T},period,seed) where {D,T} =
+    interp(x,RandomSigns{T,D}(period,seed))/sqrt(prod(a -> a^2+(1-a)^2,mod.(x.+one(T)/2,one(T))))
+struct RandomSigns{T,D} <: AbstractArray{T,D}
+    period::SVector{D,Int}
+    seed::Int
+end
+Base.size(::RandomSigns{T,D}) where {T,D} = ntuple(_ -> Int(typemax(Int32)),D)
+Base.@propagate_inbounds Base.getindex(a::RandomSigns{T,D},I::Vararg{Int,D}) where {T,D} =
+    ifelse(isodd(hash(evalpoly(1_000_003,(0,a.seed,wrap(SVector(I),a.period)...)))),one(T),-one(T))
+
 squeeze(a::AbstractArray) = dropdims(a, dims = tuple(findall(size(a) .== 1)...))
 
 """
