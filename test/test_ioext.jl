@@ -59,6 +59,13 @@ end
         @test all(meanflow1.P .== meanflow2.P)
         @test all(meanflow1.UU .== meanflow2.UU)
         @test all(meanflow1.t .== meanflow2.t)
+
+        # files with one ghost per side (before v2.0) have no `nghost`
+        jldsave(joinpath(test_dir,"old.jld2"); p=Array(sim1.flow.p), u=Array(sim1.flow.u), t=0., it=1)
+        jldsave(joinpath(test_dir,"oldmean.jld2"); P=Array(meanflow1.P), U=Array(meanflow1.U), UU=nothing, t=meanflow1.t)
+        @test_throws "1 ghost" load!(sim2; fname="old.jld2", dir=test_dir)
+        @test_throws "1 ghost" load!(sim2; fname="old.jld2", dir=test_dir, scale=2)
+        @test_throws "1 ghost" load!(meanflow2; fname="oldmean.jld2", dir=test_dir)
     end
     @test_nowarn rm(test_dir, recursive=true)
 end
@@ -76,7 +83,7 @@ function regridded(a, n, scale, N)
     h = similar(Array(a))
     for c in CartesianIndices(size(h)[N+1:end]), I in CartesianIndices(size(h)[1:N])
         s = offset(c, N)
-        h[I, c] = lin(clamp.((WaterLily.loc(0, I, Float32) - s) / scale + s, 0, SVector(n) .- 2) - s, c)
+        h[I, c] = lin(clamp.((WaterLily.loc(0, I, Float32) - s) / scale + s, 0, SVector(n) .- 4) - s, c)
     end
     h
 end
@@ -85,7 +92,7 @@ end
     test_dir = "TEST_DIR"; mkpath(test_dir)
     for D ∈ [2,3], mem ∈ arrays
         m, scale = (16,8,8)[1:D], 2
-        n = m .+ 2
+        n = m .+ 4
         sim1 = Simulation(m, ntuple(i -> i==1, D), 4; T=Float32, mem)
         sim2 = Simulation(scale .* m .+ (16,8,8)[1:D], ntuple(i -> i==1, D), 4scale; T=Float32, mem)
         fill_lin!(sim1.flow.p, D); fill_lin!(sim1.flow.u, D)

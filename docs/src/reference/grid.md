@@ -4,7 +4,7 @@ CurrentModule = WaterLily
 
 # Grid, loops and boundary conditions
 
-WaterLily works on a uniform Cartesian grid with one layer of ghost cells on every face.
+WaterLily works on a uniform Cartesian grid with two layers of ghost cells on every face.
 Scalars such as the pressure live at cell centres and are indexed `p[I]`; vectors such as the
 velocity live on cell *faces* and are indexed `u[I, i]`, where `u[I, i]` is the `i`-component on
 the lower face of cell `I` in direction `i`. [`loc`](@ref) gives the physical position of either,
@@ -40,7 +40,7 @@ Order   = [:macro]
 ```@autodocs
 Modules = [WaterLily]
 Pages   = ["core.jl"]
-Filter  = f -> nameof(f) in (:BC!, :perBC!, :exitBC!)
+Filter  = f -> nameof(f) in (:BC!, :outerBC!, :perBC!, :exitBC!)
 Order   = [:function]
 ```
 
@@ -63,6 +63,6 @@ Order   = [:function]
 Modules = [WaterLily]
 Pages   = ["core.jl"]
 Filter  = f -> !(f isa Function) || !(nameof(f) in (:loc, :inside, :inside_u, :slice, :face,
-    :δ, :CIj, :BC!, :perBC!, :exitBC!, :workgroup, :zeros_on))
+    :δ, :CIj, :BC!, :outerBC!, :perBC!, :exitBC!, :workgroup, :zeros_on))
 Order   = [:type, :function, :constant]
 ```

@@ -39,24 +39,27 @@ Return a CartesianIndex of dimension `N` which is one at index `i` and zero else
 δ(i,::Val{N}) where N = CI(ntuple(j -> j==i ? 1 : 0, N))
 δ(i,I::CartesianIndex{N}) where N = δ(i, Val{N}())
 
-"""
-    inside(a;buff=1)
-
-Return CartesianIndices range excluding a single layer of cells on all boundaries.
-"""
-@inline inside(a::AbstractArray;buff=1) = CartesianIndices(map(ax->first(ax)+buff:last(ax)-buff,axes(a)))
+"Number of ghost cells per side: arrays have `N+2nghost` cells per direction."
+const nghost = 2
 
 """
-    inside_u(dims,j)
+    inside(a;buff=nghost)
+    inside(n::Integer;buff=nghost)
+
+Return CartesianIndices range excluding the two ghost layers on all boundaries, or the
+range of the inside cells along a direction with `n` cells.
+"""
+@inline inside(n::Integer;buff=nghost) = 1+buff:n-buff
+@inline inside(a::AbstractArray;buff=nghost) = CartesianIndices(map(ax->first(ax)+buff:last(ax)-buff,axes(a)))
+
+"""
+    inside_u(dims), inside_u(u)
 
 Return CartesianIndices range excluding the ghost-cells on the boundaries of
-a _vector_ array on face `j` with size `dims`.
+a _vector_ array, over the components too when given the size `dims` of the grid.
 """
-function inside_u(dims::NTuple{N},j) where {N}
-    CartesianIndices(ntuple( i-> i==j ? (3:dims[i]-1) : (2:dims[i]), N))
-end
-@inline inside_u(dims::NTuple{N}) where N = CartesianIndices((map(i->(2:i-1),dims)...,1:N))
-@inline inside_u(u::AbstractArray) = CartesianIndices(map(i->(2:i-1),size(u)[1:end-1]))
+@inline inside_u(dims::NTuple{N}) where N = CartesianIndices((map(inside,dims)...,1:N))
+@inline inside_u(u::AbstractArray) = CartesianIndices(map(inside,size(u)[1:end-1]))
 splitn(n) = Base.front(n),last(n)
 size_u(u) = splitn(size(u))
 
@@ -201,7 +204,7 @@ using StaticArrays
 Location in space of the cell at CartesianIndex `I` at face `i`.
 Using `i=0` returns the cell center s.t. `loc = I`. `T` sets the return number type.
 """
-@inline loc(i::Integer,I::CartesianIndex{N},T=Float32) where N = SVector{N,T}(I.I .- T(1.5) .- δ(i,I).I ./T(2))
+@inline loc(i::Integer,I::CartesianIndex{N},T=Float32) where N = SVector{N,T}(I.I .- T(nghost+0.5) .- δ(i,I).I ./T(2))
 @inline loc(Ii::CartesianIndex,T=Float32) = loc(last(Tuple(Ii)),CI(Base.front(Tuple(Ii))),T)
 """
     slice(dims,i,j,low=1)
@@ -234,7 +237,7 @@ face(R::CartesianIndices{N},j) where N = (i=only(R.indices[j]); MappedArr(J->ins
 face(dims::NTuple,i,j,low=1) = face(slice(dims,i,j,low),j)
 
 """
-    BC!(a,U,saveexit=false,perdir=(),t=0)
+    BC!(a,U,saveexit=false,perdir=(),t=0;outer=true)
 
 Apply boundary conditions to the ghost cells of a _vector_ field. A Dirichlet
 condition `a[I,i]=U[i]` is applied to the vector component _normal_ to the domain
@@ -244,25 +247,45 @@ A zero Neumann condition is applied to the tangential components.
 so a convective outflow set by `exitBC!` is kept and every other face is always overwritten.
 `perdir` lists the dimensions using periodic BCs instead.
 `t` is passed to `U` when it is a function `(i,x,t)->...`.
+The outer ghosts are filled by `outerBC!` unless `outer=false`; only the convective fluxes read them.
 """
-BC!(a,U,saveexit=false,perdir=(),t=0) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t)
-function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
+BC!(a,U,saveexit=false,perdir=(),t=0;outer=true) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t;outer)
+function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0;outer=true)
     N,n = size_u(a)
     for i ∈ 1:n, j ∈ 1:n
+        lo,hi = extrema(inside(N[j])) # the inner ghosts are lo-1 and hi+1
         if j in perdir
-            @loop a[I,i] = a[CIj(j,I,N[j]-1),i] over I ∈ face(N,1,j)
-            @loop a[I,i] = a[CIj(j,I,2),i] over I ∈ face(N,N[j],j)
+            @loop a[I,i] = a[CIj(j,I,hi),i] over I ∈ face(N,lo-1,j)
+            @loop a[I,i] = a[CIj(j,I,lo),i] over I ∈ face(N,hi+1,j)
         else
             if i==j # Normal direction, Dirichlet
-                for s ∈ (1,2)
+                for s ∈ (lo-1,lo)
                     @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,s,j)
                 end
-                (!saveexit || i>1) && (@loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,N[j],j)) # overwrite exit
+                (!saveexit || i>1) && (@loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,hi+1,j)) # overwrite exit
             else    # Tangential directions, Neumann
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I+δ(j,I),i]-uBC(i,loc(i,I+δ(j,I),eltype(a)),t) over I ∈ face(N,1,j)
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I-δ(j,I),i]-uBC(i,loc(i,I-δ(j,I),eltype(a)),t) over I ∈ face(N,N[j],j)
+                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I+δ(j,I),i]-uBC(i,loc(i,I+δ(j,I),eltype(a)),t) over I ∈ face(N,lo-1,j)
+                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I-δ(j,I),i]-uBC(i,loc(i,I-δ(j,I),eltype(a)),t) over I ∈ face(N,hi+1,j)
             end
         end
+    end
+    outer && outerBC!(a,perdir)
+end
+
+"""
+    outerBC!(a,perdir=())
+
+Fill the outer ghosts of a _vector_ field from its other cells: a copy in periodic directions and a linear
+extrapolation elsewhere, which makes any convective scheme `λ` central on the domain faces.
+"""
+outerBC!(a,perdir=(),N=size(a)) = for j ∈ 1:length(N)-1
+    if j in perdir
+        lo,hi = extrema(inside(N[j]))
+        @loop a[I] = a[CIj(j,I,hi-1)] over I ∈ face(N,1,j)
+        @loop a[I] = a[CIj(j,I,lo+1)] over I ∈ face(N,N[j],j)
+    else
+        @loop a[I] = 2a[I+δ(j,I)]-a[I+2δ(j,I)] over I ∈ face(N,1,j)
+        @loop a[I] = 2a[I-δ(j,I)]-a[I-2δ(j,I)] over I ∈ face(N,N[j],j)
     end
 end
 
@@ -273,21 +296,23 @@ Apply a 1D convection scheme to fill the ghost cell on the exit of the domain.
 """
 function exitBC!(u,u⁰,Δt)
     N,_ = size_u(u)
-    exitR = slice(N.-1,N[1],1,2)              # exit slice excluding ghosts
-    U = sum(@view(u[slice(N.-1,2,1,2),1]))/length(exitR) # inflow mass flux
+    lo,hi = first(inside(N[1])),last.(inside.(N))
+    exitR = slice(hi,hi[1]+1,1,lo)            # exit slice excluding ghosts
+    U = sum(@view(u[slice(hi,lo,1,lo),1]))/length(exitR) # inflow mass flux
     @loop u[I,1] = u⁰[I,1]-U*Δt*(u⁰[I,1]-u⁰[I-δ(1,I),1]) over I ∈ face(exitR,1)
     ∮u = sum(@view(u[exitR,1]))/length(exitR)-U   # mass flux imbalance
-    @loop u[I,1] -= ∮u over I ∈ face(exitR,1)     # correct flux
+    @loop (u[I,1] -= ∮u; u[I+δ(1,I),1] = 2u[I,1]-u[I-δ(1,I),1]) over I ∈ face(exitR,1) # correct flux, outer ghost
 end
 """
     perBC!(a,perdir)
 
-Apply periodic conditions to the ghost cells of a _scalar_ field.
+Apply periodic conditions to the inner ghost cells of a _scalar_ field.
 """
 perBC!(a,::Tuple{}) = nothing
 perBC!(a, perdir, N = size(a)) = for j ∈ perdir
-    @loop a[I] = a[CIj(j,I,N[j]-1)] over I ∈ face(N,1,j)
-    @loop a[I] = a[CIj(j,I,2)] over I ∈ face(N,N[j],j)
+    lo,hi = extrema(inside(N[j]))
+    @loop a[I] = a[CIj(j,I,hi)] over I ∈ face(N,lo-1,j)
+    @loop a[I] = a[CIj(j,I,lo)] over I ∈ face(N,hi+1,j)
 end
 
 using ForwardDiff

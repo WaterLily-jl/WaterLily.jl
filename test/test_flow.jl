@@ -8,48 +8,22 @@
     cds = WaterLily.cds
     @test cds(1,0,1) == 0.5 && cds(1,2,-1) == 0.5 # central difference between downstream and itself
 
-    # Check QUICK scheme on boundary
-    ϕuL = WaterLily.ϕuL
-    ϕuR = WaterLily.ϕuR
-    quick = WaterLily.quick
-    ϕ = WaterLily.ϕ
-
-    # inlet with positive flux -> CD
-    @test ϕuL(1,CartesianIndex(2),[0.,0.5,2.],1,quick)==ϕ(1,CartesianIndex(2),[0.,0.5,2.0])
-    # inlet negative flux -> backward QUICK
-    @test ϕuL(1,CartesianIndex(2),[0.,0.5,2.],-1,quick)==-quick(2.0,0.5,0.0)
-    # outlet, positive flux -> standard QUICK
-    @test ϕuR(1,CartesianIndex(3),[0.,0.5,2.],1,quick)==quick(0.0,0.5,2.0)
-    # outlet, negative flux -> backward CD
-    @test ϕuR(1,CartesianIndex(3),[0.,0.5,2.],-1,quick)==-ϕ(1,CartesianIndex(3),[0.,0.5,2.0])
-
-    # check that ϕuSelf is the same as ϕu if explicitly provided with the same indices
-    ϕu = WaterLily.ϕu
-    ϕuP = WaterLily.ϕuP
-    λ = WaterLily.quick
-
-    I = CartesianIndex(3); # 1D check, positive flux (both upwind stencils are read, so f has a cell on each side)
-    @test ϕu(1,I,[0.,0.5,2.,0.],1,quick)==ϕuP(1,I-2δ(1,I),I,[0.,0.5,2.,0.],1,quick);
-    I = CartesianIndex(3); # 1D check, negative flux
-    @test ϕu(1,I,[0.,0.,0.5,2.],-1,quick)==ϕuP(1,I-2δ(1,I),I,[0.,0.,0.5,2.],-1,quick);
-
-    # check for periodic flux
-    I=CartesianIndex(3);Ip=I-2δ(1,I);
-    f = [1.,1.25,1.5,1.75,2.];
-    @test ϕuP(1,Ip,I,f,1,quick)==λ(f[Ip],f[I-δ(1,I)],f[I])
-    Ip = WaterLily.CIj(1,I,length(f)-2); # make periodic
-    @test ϕuP(1,Ip,I,f,1,quick)==λ(f[Ip],f[I-δ(1,I)],f[I])
+    # with a linear outer ghost every scheme is central on the domain faces
+    ϕu, ϕ, I = WaterLily.ϕu, WaterLily.ϕ, CartesianIndex(3)
+    for λ ∈ (quick,vanLeer,cds), (c,d) ∈ ((0.5,2.),(2.,0.5),(1.,1.))
+        @test ϕu(1,I,[2c-d,c,d,7.],1,λ) ≈ ϕ(1,I,[2c-d,c,d]) && ϕu(1,I,[7.,d,c,2c-d],-1,λ) ≈ -ϕ(1,I,[7.,d,c])
+    end
 
     # check applying acceleration
     for f ∈ arrays
-        p = zeros(4,5) |> f
+        p = zeros(6,7) |> f
         apply!(x->x[1]+x[2]+3,p)
-        @test inside(p) == CartesianIndices((2:3,2:4))
+        @test inside(p) == CartesianIndices((3:4,3:5))
         @test inside(p,buff=0) == CartesianIndices(p)
         @test L₂(p) == 187
         u = zeros(5,5,2) |> f
         apply!((i,x)->x[i],u)
-        @test GPUArrays.@allowscalar [u[i,j,1].-(i-2) for i in 1:3, j in 1:3]==zeros(3,3)
+        @test GPUArrays.@allowscalar [u[i,j,1].-(i-3) for i in 1:3, j in 1:3]==zeros(3,3)
         N = 4; a = zeros(N,N,2) |> f
         WaterLily.accelerate!(a,1,nothing,())
         @test all(a .== 0)
@@ -87,13 +61,18 @@ end
 @testset "conv_diff! against the reference loops" begin # the upwind values are chosen with ifelse and each direction has one boundary loop
     for f ∈ arrays, dims ∈ ((12,10),(12,10,8)), λ ∈ (quick,WaterLily.vanLeer,cds), m ∈ 0:2^length(dims)-1
         D = length(dims); perdir = Tuple(j for j ∈ 1:D if isodd(m>>(j-1)))
-        u = rand(dims...,D) .- 0.5; r = fill(7.,dims...,D); RefLoops.conv_diff!(r,u,zeros(dims),λ;ν=0.01,perdir)
-        r̃ = f(fill(7.,dims...,D)); WaterLily.conv_diff!(r̃,f(u),f(zeros(dims)),λ;ν=0.01,perdir) # every cell is written
-        @test Array(r̃) ≈ r
+        u = rand((dims .+ 2)...,D) .- 0.5; r = zeros(dims...,D)
+        for j ∈ 1:D # the ghosts as BC! fills them: periodic copy, or a linear outer ghost
+            U(k) = selectdim(u,j,k); n = size(u,j)
+            j ∈ perdir ? (U(1:2) .= U(n-3:n-2); U(n-1:n) .= U(3:4)) : (U(1) .= 2U(2)-U(3); U(n) .= 2U(n-1)-U(n-2))
+        end
+        RefLoops.conv_diff!(r,u[map(n->2:n+1,dims)...,:],zeros(dims),λ;ν=0.01,perdir) # one ghost, one-sided or wrapped fluxes
+        r̃ = f(fill(7.,size(u))); WaterLily.conv_diff!(r̃,f(u),λ;ν=0.01)
+        @test Array(r̃)[map(n->3:n,dims)...,:] ≈ r[map(n->2:n-1,dims)...,:]
     end
 end
 
-@testset "CFL ignores the ghosts of σ" begin # they hold scratch values, such as the fluxes of conv_diff!
+@testset "CFL ignores the ghosts of σ" begin # they may hold scratch values
     for f ∈ arrays
         sim = Simulation((16,16),(1,0),8;U=1,ν=0.01,mem=f,T=Float32); sim_step!(sim)
         Δt = WaterLily.CFL(sim.flow)
@@ -163,7 +142,7 @@ end
     for f ∈ arrays
         sim = make_bl_flow(32;mem=f)
         sim_step!(sim,10)
-        @test GPUArrays.@allowscalar all(sim.flow.u[1,:,1] .≈ sim.flow.u[end,:,1])
+        @test GPUArrays.@allowscalar all(sim.flow.u[2,:,1] .≈ sim.flow.u[end-1,:,1])
     end
 end
 
@@ -194,7 +173,7 @@ end
         sim = make_accel_circle(); sim_step!(sim)
         @test isapprox(WaterLily.pressure_force(sim)/(π*sim.L^2),[-1,0],atol=0.04)
         @test isapprox(WaterLily.total_force(sim)/(π*sim.L^2),[-1,0],atol=0.04) # g and ∂u/∂t terms
-        @test GPUArrays.@allowscalar maximum(sim.flow.u)/sim.flow.u[2,2,1] > 1.91 # ≈ 2U
+        @test GPUArrays.@allowscalar maximum(sim.flow.u)/sim.flow.u[3,3,1] > 1.91 # ≈ 2U
         foreach(i->sim_step!(sim),1:3)
         @test all(sim.pois.n .≤ 2)
         @test !any(isnan.(sim.pois.n))
@@ -217,14 +196,38 @@ end
         foreach(_->sim_step!(sim),1:8); p = sim.pois.levels[1]; WaterLily.residual!(p)
         @test maximum(abs,p.r .* (p.iD .== 0)) == 0 && abs(sum(p.r)) < 1f-6sum(abs,p.r)
         u,μ₀ = Array(sim.flow.u),Array(sim.flow.μ₀)
-        fluid(i) = μ₀[i,2,1]==μ₀[i+1,2,1]==μ₀[i,3,2]==1
-        @test maximum(i->fluid(i) ? abs(WaterLily.div(CartesianIndex(i,2),u)) : 0f0, 2:65) < 2f-3 # solver tol
+        fluid(i) = μ₀[i,3,1]==μ₀[i+1,3,1]==μ₀[i,4,2]==1
+        @test maximum(i->fluid(i) ? abs(WaterLily.div(CartesianIndex(i,3),u)) : 0f0, 3:66) < 2f-3 # solver tol
         # anti-phase pair: no net dilatation, so the flux between them is exactly dA₁/dt
         sim = Simulation((128,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,
                          body=circle(SA_F32[32,32],s)+circle(SA_F32[96,32],t->√(2-s(t)^2)))
         foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim)
-        @test sum(@view sim.flow.u[66,2:65,1]) ≈ 2Float32(π)*R^2*s(t)*ṡ(t) rtol=0.01
+        @test sum(@view sim.flow.u[67,3:66,1]) ≈ 2Float32(π)*R^2*s(t)*ṡ(t) rtol=0.01
     end
+end
+
+@testset "Body on a domain boundary" begin
+    # δv: a face zeroed by a body in a periodic direction is solid, only `BC!`'s domain faces take the opposite value
+    L = ones(Float32,8,8,2); L[3,4,1] = 0; L[4,4,1] = 0.5f0; I = CartesianIndex(3,4)
+    @test WaterLily.δv(L,I) ≈ 0.25f0 && WaterLily.δv(L,I,(1,)) ≈ 0.375f0 && WaterLily.δv(L,I,(2,)) ≈ 0.25f0
+    for f ∈ arrays, perdir ∈ ((1,),())
+        # BDIM! reads the ghosts of a.f through μddn: they must not hold what conv_diff! left there or in the wall-normal faces
+        a = Flow((8,8),(1,0);perdir,mem=f,T=Float32)
+        r,ghosts = rand(Float32,size(a.f)),zeros(Float32,size(a.f)); ghosts[[1:2;end-1:end],:,:] .= 1
+        ghosts[:,[1:2;end-1:end],:] .= 1; ghosts[:,3,2] .= 1; isempty(perdir) && (ghosts[3,:,1] .= 1)
+        copyto!(a.u⁰,rand(Float32,size(a.u))); copyto!(a.μ₁,rand(Float32,size(a.μ₁)))
+        BDIM(r) = (copyto!(a.f,r); fill!(a.u,0); WaterLily.BDIM!(a,0.25f0); Array(a.u))
+        @test BDIM(r) == BDIM(r .+ ghosts)
+    end
+    # a deforming circle in a stream gives the same flow on the periodic boundary and 32 cells from it
+    R,ε,Tc = 8.,0.25,64.; s(t) = 1-ε*(1-cospi(2t/Tc)); circle(c) = AutoBody((x,t)->√(x'*x)-R,(x,t)->(x .- c)/s(t))
+    u = map((1.5,33.5)) do cx
+        body = circle(SA[cx,30.5])+circle(SA[cx+64,30.5])
+        sim = Simulation((64,64),(1,0),2R;ν=2R/250,T=Float64,body,perdir=(1,))
+        foreach(_->sim_step!(sim;poisson_kwargs=(tol=1e-10,itmx=200)),1:20)
+        sim.flow.u[3:end-2,3:end-2,:]
+    end
+    @test circshift(u[1],(32,0,0)) ≈ u[2] atol=1e-8
 end
 
 @testset "Update uBC with setproperties" begin
@@ -234,7 +237,7 @@ end
         swap!(sim,(1f0,0f0)) # compile
         @test @allocated(swap!(sim,(2f0,0f0))) < sizeof(sim.flow.p) # fields are not copied
         sim_step!(sim)
-        @test all(Array(sim.flow.u)[2,2:end-1,1] .== 2) # BC! uses the new uBC
+        @test all(Array(sim.flow.u)[3,3:end-2,1] .== 2) # BC! uses the new uBC
         swap!(sim,(3,0)) # Int tuple must be converted to the flow's eltype
         @test sim.flow.uBC === (3f0,0f0)
         # a uBC function changes the type of the flow: swap it into a new Simulation instead
@@ -243,6 +246,6 @@ end
         sim2 = WaterLily.setproperties(sim; flow)
         @test sim2.flow.u === sim.flow.u && sim2.pois === sim.pois # fields are not copied
         sim_step!(sim2)
-        @test all(Array(sim2.flow.u)[2,2:end-1,1] .== 4) # BC! uses the new uBC
+        @test all(Array(sim2.flow.u)[3,3:end-2,1] .== 4) # BC! uses the new uBC
     end
 end

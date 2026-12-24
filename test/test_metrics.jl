@@ -1,17 +1,17 @@
 import WaterLily: ×
 @testset "Metrics.jl" begin
-    J = CartesianIndex(2,3,4); x = loc(0,J,Float64); px = prod(x)
+    J = CartesianIndex(3,4,5); x = loc(0,J,Float64); px = prod(x)
     @test WaterLily.shiftDir(1,3,2) == 3
     @test WaterLily.shiftDir(1,4,-1) == 4
     @test WaterLily.shiftDir(4,4,1) == 1
     # metrics keep the element type of the field
-    u32 = zeros(Float32,3,4,5,3); apply!((i,x)->x[i]+prod(x),u32)
+    u32 = zeros(Float32,5,6,7,3); apply!((i,x)->x[i]+prod(x),u32)
     @test (@inferred WaterLily.ke(J,u32)) isa Float32
     @test (@inferred WaterLily.ω_θ(J,(0,0,1),x .+ (0,1,2),u32)) isa Float32 # Float64 `center` is converted
     @test WaterLily.ω_θ(J,(0,0,1),x,u32) === 0f0 # on the axis
     for f ∈ arrays
-        u = zeros(3,4,5,3) |> f; apply!((i,x)->x[i]+prod(x),u)
-        p = zeros(3,4,5) |> f
+        u = zeros(5,6,7,3) |> f; apply!((i,x)->x[i]+prod(x),u)
+        p = zeros(5,6,7) |> f
         @inside p[I] = WaterLily.ke(I,u)
         @test GPUArrays.@allowscalar p[J]==0.5*sum(abs2,x .+ px)
         @inside p[I] = WaterLily.ke(I,u,x)
@@ -27,15 +27,15 @@ import WaterLily: ×
         @inside p[I] = WaterLily.ω_θ(I,(0,0,1),x .+ (0,1,2),u)
         @test GPUArrays.@allowscalar p[J]≈ω[1]
         # ω at the cell centre for quadratic fields: catches sign, scale, component and location (edge) errors
-        u2 = zeros(8,8,2) |> f; apply!((i,x)-> i==1 ? -x[2]^2 : x[1]^2, u2) # ω = 2(x+y)
-        p2 = zeros(8,8) |> f; @inside p2[I] = WaterLily.ω(I,u2)
-        r2 = zeros(8,8) |> f; apply!(x->2(x[1]+x[2]), r2)
-        @test Array(p2)[2:7,2:7] ≈ Array(r2)[2:7,2:7]
-        u3 = zeros(8,8,8,3) |> f; apply!((i,x)->x[(i+1)%3+1]^2, u3) # u = (z²,x²,y²), ω = 2(y,z,x)
-        p3,r3 = zeros(8,8,8) |> f, zeros(8,8,8) |> f
+        u2 = zeros(10,10,2) |> f; apply!((i,x)-> i==1 ? -x[2]^2 : x[1]^2, u2) # ω = 2(x+y)
+        p2 = zeros(10,10) |> f; @inside p2[I] = WaterLily.ω(I,u2)
+        r2 = zeros(10,10) |> f; apply!(x->2(x[1]+x[2]), r2)
+        @test Array(p2)[3:8,3:8] ≈ Array(r2)[3:8,3:8]
+        u3 = zeros(10,10,10,3) |> f; apply!((i,x)->x[(i+1)%3+1]^2, u3) # u = (z²,x²,y²), ω = 2(y,z,x)
+        p3,r3 = zeros(10,10,10) |> f, zeros(10,10,10) |> f
         @test all(1:3) do i
             @inside p3[I] = WaterLily.ω(I,u3)[i]; apply!(x->2x[i%3+1], r3)
-            Array(p3)[2:7,2:7,2:7] ≈ Array(r3)[2:7,2:7,2:7]
+            Array(p3)[3:8,3:8,3:8] ≈ Array(r3)[3:8,3:8,3:8]
         end
         # test helicity
         u_h = zeros(6,6,6,3) |> f; apply!((i,x)-> i==1 ? x[1] : 0.0, u_h)
@@ -46,8 +46,8 @@ import WaterLily: ×
         @test GPUArrays.@allowscalar WaterLily.helicity(I_h,u_h,ω_h) == umid*ωmid
 
         apply!((x)->1,p)
-        @test WaterLily.L₂(p)≈prod(size(p).-2)
-        @test WaterLily.L₂(p,CartesianIndices((2:2,2:3,2:4)))≈6
+        @test WaterLily.L₂(p)≈prod(size(p).-4)
+        @test WaterLily.L₂(p,CartesianIndices((3:3,3:4,3:5)))≈6
         # pressure p=100+y on off-grid bodies: the uniform part closes, the linear part gives the volume
         N = 32; c₂ = SA[N/2+0.3,N/2+0.7]; c₃ = SA[N/2+0.3,N/2+0.7,N/2-0.4]
         df₂ = zeros(N,N,2) |> f; df₃ = zeros(N,N,N,3) |> f
@@ -120,7 +120,7 @@ import WaterLily: ×
         @test all(meanflow.UU .== zero(T))
         @test meanflow.t == T[0]
 
-        meanflow2 = MeanFlow(size(sim.flow.p).-2; uu_stats=true)
+        meanflow2 = MeanFlow(size(sim.flow.p).-4; uu_stats=true)
         @test all(meanflow2.P .== zero(T))
         @test size(meanflow2.P) == size(meanflow.P)
     end

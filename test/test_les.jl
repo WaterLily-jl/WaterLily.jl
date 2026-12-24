@@ -32,18 +32,18 @@ end
 # the non-periodic ghosts included, so no boundary flux is zero: both sides read the same values.
 @testset "sgs! boundary fluxes" begin
     one_νₜ(I,u;Δ) = one(eltype(u))
-    in_νₜ(I::CartesianIndex{n},u;Δ) where n = all(ntuple(i->1<I[i]<size(u,i),n)) ? 1+abs(u[I,1]) : oftype(u[I,1],NaN)
+    in_νₜ(I::CartesianIndex{n},u;Δ) where n = all(ntuple(i->2<I[i]<size(u,i)-1,n)) ? 1+abs(u[I,1]) : oftype(u[I,1],NaN)
     for f ∈ arrays, (dims,U) ∈ (((12,10),(1,0)), ((8,6,10),(1,0,0))), perdir ∈ ((), (2,), Tuple(1:length(dims)))
         n = length(dims)
         sim = Simulation(dims,U,8; ν=0., T=Float64, mem=f, perdir); a = sim.flow
         a.u .= rand(size(a.u)...) |> f; perBC!(a.u,perdir)
         visc = similar(a.f); r₀ = similar(a.f)
-        conv_diff!(visc,a.u,a.σ,cds;ν=1.,perdir); conv_diff!(r₀,a.u,a.σ,cds;ν=0.,perdir)
+        conv_diff!(visc,a.u,cds;ν=1.); conv_diff!(r₀,a.u,cds;ν=0.)
         a.f .= 0; sgs!(a,a.u,0.; νₜ=one_νₜ)
         N = size(a.p); u = Array(a.u); d = zeros(N); for I ∈ CartesianIndices(map(m->1:m-1,N)); d[I] = div(I,u); end
         err = Array(a.f .- (visc .- r₀)); for i ∈ 1:n, I ∈ inside(d); err[I,i] -= d[I]-d[I-δ(i,I)]; end
-        for i ∈ 1:n # the unknowns of component i: not the Dirichlet face (index 2) of a non-periodic normal direction
-            R = CartesianIndices(ntuple(k -> (k==i && !(k in perdir)) ? (3:N[k]-1) : (2:N[k]-1), n))
+        for i ∈ 1:n # the unknowns of component i: not the Dirichlet face (index 3) of a non-periodic normal direction
+            R = CartesianIndices(ntuple(k -> (k==i && !(k in perdir)) ? (4:N[k]-2) : (3:N[k]-2), n))
             @test maximum(abs, @view err[R,i]) < 1e-12
         end
         # varying `νₜ`: never evaluated in a ghost cell, and the fluxes telescope in a periodic box
@@ -84,7 +84,7 @@ function les_reference(A; Δ, Cs=0.17, Cv=0.07, Cw=0.5)
 end
 @testset "LES models" begin
     models = (smagorinsky,vreman,wale)
-    νₜ(m,a,Δ) = (σ = a.σ; u = a.u; @inside σ[I] = m(I,u;Δ); Array(σ)[CartesianIndices(map(d->3:d,size(σ).-2))]) # away from the boundaries
+    νₜ(m,a,Δ) = (σ = a.σ; u = a.u; @inside σ[I] = m(I,u;Δ); Array(σ)[CartesianIndices(map(d->4:d,size(σ).-3))]) # away from the boundaries
     flow(f,T,dims,u0) = Simulation(dims,map(zero,dims),8; ν=0., T, mem=f, u0).flow
     for f ∈ arrays, T ∈ (Float32,Float64), dims ∈ ((12,10),(8,6,10))
         n = length(dims); tol = T==Float32 ? 2f-4 : 1e-11

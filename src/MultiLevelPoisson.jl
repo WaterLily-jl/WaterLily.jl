@@ -1,14 +1,14 @@
 # Full-coarsening (2× in every direction) maps between fine and coarse cells.
-@inline up(I::CartesianIndex,a=0) = (2I-2oneunit(I)):(2I-oneunit(I)-δ(a,I))
-@inline down(I::CartesianIndex) = CI((I+2oneunit(I)).I .÷2)
+@inline up(I::CartesianIndex,a=0) = (2I-(nghost+1)*oneunit(I)):(2I-nghost*oneunit(I)-δ(a,I))
+@inline down(I::CartesianIndex) = CI((I+(nghost+1)*oneunit(I)).I .÷2)
 
 # Semi-coarsening up and down. `c[j]` flags which directions are coarsened (2×) between two levels
-@inline up(I::CartesianIndex{n},c::NTuple{n,Bool}) where n = CartesianIndices(ntuple(j-> c[j] ? (2I.I[j]-2:2I.I[j]-1) : (I.I[j]:I.I[j]), n))
-@inline down(I::CartesianIndex{n},c::NTuple{n,Bool}) where n = CI(ntuple(j-> c[j] ? (I.I[j]+2)÷2 : I.I[j], n))
+@inline up(I::CartesianIndex{n},c::NTuple{n,Bool}) where n = CartesianIndices(ntuple(j-> c[j] ? (2I.I[j]-nghost-1:2I.I[j]-nghost) : (I.I[j]:I.I[j]), n))
+@inline down(I::CartesianIndex{n},c::NTuple{n,Bool}) where n = CI(ntuple(j-> c[j] ? (I.I[j]+nghost+1)÷2 : I.I[j], n))
 # Fine faces (normal i) composing a coarse face, given the coarsening mask `c`.
 @inline upL(I::CartesianIndex{n},i,c::NTuple{n,Bool}) where n =
-    CartesianIndices(ntuple(j-> j==i ? (c[i] ? (2I.I[i]-2:2I.I[i]-2) : (I.I[i]:I.I[i])) :
-                                       (c[j] ? (2I.I[j]-2:2I.I[j]-1) : (I.I[j]:I.I[j])), n))
+    CartesianIndices(ntuple(j-> j==i ? (c[i] ? (2I.I[i]-nghost-1:2I.I[i]-nghost-1) : (I.I[i]:I.I[i])) :
+                                       (c[j] ? (2I.I[j]-nghost-1:2I.I[j]-nghost) : (I.I[j]:I.I[j])), n))
 
 @fastmath @inline function restrict(I::CartesianIndex,b,c)
     s = zero(eltype(b))
@@ -33,23 +33,22 @@ end
 function restrictML(b::Poisson)
     N,n = size_u(b.L)
     c = coarsen_mask(N)
-    Na = ntuple(j-> c[j] ? 1+N[j]÷2 : N[j], n)
+    Na = ntuple(j-> c[j] ? nghost+N[j]÷2 : N[j], n)
     dev,T = get_backend(b.x),eltype(b.x)
     aL = zeros_on(dev,T,(Na...,n))
     restrictL!(aL,b.L,c,perdir=b.perdir)
     Poisson(zeros_on(dev,T,Na),aL,zeros_on(dev,T,Na);b.perdir)
 end
 function restrictL!(a::AbstractArray{T,M},b,c;perdir=()) where {T,M}
-    Na,n = size_u(a)
-    for i ∈ 1:n
-        @loop a[I,i] = restrictL(I,i,b,c) over I ∈ CartesianIndices(map(n->2:n-1,Na))
+    for i ∈ 1:M-1
+        @loop a[I,i] = restrictL(I,i,b,c) over I ∈ inside_u(a)
     end
     BC!(a,zero(SVector{M-1,T}),false,perdir)  # correct μ₀ @ boundaries
 end
 restrict!(a,b,c) = @inside a[I] = restrict(I,b,c)
 prolongate!(a,b,c) = @inside a[I] = b[down(I,c)]
 
-@inline divisible(N::Integer) = mod(N,2)==0 && N>4
+@inline divisible(N::Integer) = mod(N,2)==0 && N>2+2nghost
 # keep coarsening while ANY direction is still divisible (semi-coarsening)
 @inline divisible(l::Poisson) = any(size(l.x) .|> divisible)
 """

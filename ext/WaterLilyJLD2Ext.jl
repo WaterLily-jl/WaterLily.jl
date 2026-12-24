@@ -2,7 +2,7 @@ module WaterLilyJLD2Ext
 
 using JLD2, WaterLily
 import WaterLily: save!, load!
-using WaterLily: SVector, loc, interp, CFL
+using WaterLily: SVector, loc, interp, CFL, nghost
 
 """
     save!(fname, sim::AbstractSimulation; dir="./")
@@ -14,7 +14,8 @@ save!(fname::String, sim::AbstractSimulation; dir="./") = jldsave(
     p=Array(sim.flow.p),
     u=Array(sim.flow.u),
     t=sim.clock.t,
-    it=sim.clock.it
+    it=sim.clock.it,
+    nghost
 )
 
 """
@@ -27,7 +28,8 @@ save!(fname, meanflow::MeanFlow; dir="./") = jldsave(
     P=Array(meanflow.P),
     U=Array(meanflow.U),
     UU=isnothing(meanflow.UU) ? nothing : Array(meanflow.UU),
-    t=meanflow.t
+    t=meanflow.t,
+    nghost
 )
 
 """
@@ -39,6 +41,7 @@ onto the grid of `sim.flow` when its resolution is `scale` times the stored one 
 function load!(sim::AbstractSimulation, ::Val{:jld2}; fname="WaterLily.jld2", dir="./", scale=1, kwargs...)
     flow = sim.flow
     jldopen(joinpath(dir, fname)) do obj
+        check_ghosts(obj)
         sz, p = size(flow.p), obj["p"]
         check_sizes(sz, size(p), scale)
         regrid!(flow.p, p, sz, scale)
@@ -57,6 +60,7 @@ interpolated as in `load!(flow::AbstractFlow)`.
 """
 function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1, kwargs...)
     jldopen(joinpath(dir, fname)) do obj
+        check_ghosts(obj)
         sz, P = size(meanflow.P), obj["P"]
         check_sizes(sz, size(P), scale)
         regrid!(meanflow.P, P, sz, scale)
@@ -66,6 +70,10 @@ function load!(meanflow::MeanFlow; fname="WaterLilyMean.jld2", dir="./", scale=1
         push!(meanflow.t, (scale .* obj["t"])...)
     end
     meanflow
+end
+function check_ghosts(obj) # files from before v2.0 have no `nghost` and one ghost
+    n = haskey(obj, "nghost") ? obj["nghost"] : 1
+    n == nghost || error("This file has $n ghost cell(s) per side and WaterLily $(pkgversion(WaterLily)) uses $nghost: load it with the WaterLily version that wrote it.")
 end
 check_sizes(a, b, s) = s == 1 && a != b && @warn "Saved grid size $b differs from request size $a; interpolating."
 
