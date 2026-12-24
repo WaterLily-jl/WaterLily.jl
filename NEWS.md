@@ -1,7 +1,8 @@
 # WaterLily.jl release notes
 
-## Unreleased
+## v1.14
 
+- **`remeasure` hook**: `sim_step!(sim; remeasure=f)` calls `f(sim,t)` before every step in place of `measure!(sim,t)`, with `t` the end of the step, and `viz!` and `sim_gif!` pass it on. Use it to move the body, for example from the fluid forces, and then call `measure!(sim,t)`. This replaces redefining `WaterLily.measure!(sim::Simulation,t)` in a script.
 - `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 - `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
 
