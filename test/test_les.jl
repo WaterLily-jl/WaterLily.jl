@@ -161,3 +161,20 @@ end
         @test !isempty(τ) && all(r -> abs(r-1) < 0.05, τ)
     end
 end
+
+# a uniform flow is divergence-free with log-like walls, so what changes is the kick; laminar shear gets none
+@testset "wall_kick!" begin
+    for f ∈ arrays
+        d(x) = hypot(x[1]-16,x[2]-16)-8
+        sim = Simulation((32,32,16),(1,0,0),16; ν=1f-5, ϵ=2, body=AutoBody((x,t)->d(x)), T=Float32, mem=f, perdir=(3,))
+        u,σ = sim.flow.u,sim.flow.σ; wall_kick!(sim,1f0)
+        uₐ = Array(u); kicked = findall(I -> uₐ[I]≠(I[4]==1), CartesianIndices(uₐ))
+        @test !isempty(kicked) && all(I -> 1.5 < d(loc(I,Float32)) < 4.5, kicked)
+        fill!(σ,0); WaterLily.@inside σ[I] = WaterLily.div(I,u)
+        @test maximum(abs,σ) < 8eps(1f0)
+
+        sim = Simulation((32,32,16),(0,0,0),32; ν=1f-2, ϵ=2, body=AutoBody((x,t)->x[2]-16), T=Float32, mem=f, perdir=(1,3), u0=(i,x)->i==1 ? x[2]-16 : 0f0)
+        u = Array(sim.flow.u); wall_kick!(sim,1f0)
+        @test Array(sim.flow.u) == u
+    end
+end

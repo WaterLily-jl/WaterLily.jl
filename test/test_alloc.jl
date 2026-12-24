@@ -59,3 +59,8 @@ end
     shift = 0f0; hook(sim,t) = measure!(sim,t+shift)
     noalloc("sim_step! (aniso, remeasure=hook)", @benchmarkable sim_step!($sim; remeasure=$hook) samples=100)
 end
+
+@testset "wall_kick! allocations" begin
+    sim = Simulation((32,32,16),(1,0,0),16; ν=1f-5, ϵ=2, body=AutoBody((x,t)->hypot(x[1]-16,x[2]-16)-8), T=Float32, perdir=(3,))
+    noalloc("wall_kick!", @benchmarkable wall_kick!($sim,1f0) samples=100)
+end
