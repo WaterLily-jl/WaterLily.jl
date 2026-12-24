@@ -40,3 +40,19 @@
         @test_throws AssertionError WaterLily.spread!(sim3D, sim2D; dim=3)
     end
 end
+
+@testset "noise" begin
+    for f ∈ arrays
+        x = [3f0*SVector(Tuple(I))+rand(SVector{4,Float32}) for I ∈ CartesianIndices((16,16,16,16))] |> f
+        n = WaterLily.noise.(x,Ref(SA[0,0,0,0]),1); N = length(n)
+        @test sum(n)/N ≈ 0 atol=5/√N
+        @test sum(abs2,n)/N ≈ 1 atol=5*√2/√N
+        periodic(x) = Array(WaterLily.noise.(x,Ref(SA[32,32,32,0]),1))
+        @test periodic(x) ≈ periodic(x .+ Ref(SA_F32[32,32,32,0]))
+
+        x = [SVector{4,Float32}(Tuple(I)) .+ 0.5f0 for I ∈ CartesianIndices((32,32,32,16))] |> f
+        n = mapreduce(seed -> reshape(Array(WaterLily.noise.(x,Ref(SA[32,32,32,0]),seed)),:,16),hcat,1:3)
+        correlation = n'n/32^3
+        @test correlation ≈ one(correlation) atol=5/√32^3 norm=C->maximum(abs,C)
+    end
+end
