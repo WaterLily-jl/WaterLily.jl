@@ -111,7 +111,7 @@ Every contribution comes with benchmark results (see the README): run [WaterLily
 - `Simulation` and `Flow` are parametric in the types of their fields, so a field can only be reassigned with a value of the same type. To change a type, for example a `uBC` tuple for a function, build the new value and swap it in, which does not copy the arrays: `flow = WaterLily.setproperties(sim.flow; uBC)`, then `sim = WaterLily.setproperties(sim; flow)` (tested in `test_flow.jl`).
 - Dispatch on your own subtype: the `mom_step!` phases and `CFL` for an `AbstractFlow`; `solver!` and `update!` for an `AbstractPoisson` (`mom_project!` also reads its fields `x`, `z` and `L`, unless you dispatch that too); `measure`, `measure_sdf!`, `bbox` for an `AbstractBody`; `sim_step!` for an `AbstractSimulation`.
 
-These packages use internal functions, so internals are API for them. Search them before renaming a function or changing its arguments or meaning. The Downstream workflow runs the tests of the first three, and of ParametricBodies.jl and WaterLilyMeshBodies.jl, on every PR that changes `src/`, `ext/` or `Project.toml`:
+These packages use internal functions, so internals are API for them. Search them before renaming a function or changing its arguments or meaning. The Downstream workflow runs the tests of the first three, and of ParametricBodies.jl and WaterLilyMeshBodies.jl, on every non-draft PR that changes `src/`, `ext/` or `Project.toml`, unless the last commit message or the PR title contains `[skip downstream]` (for a PR that breaks them on purpose):
 
 | Package | How it extends WaterLily |
 |---------|--------------------------|
