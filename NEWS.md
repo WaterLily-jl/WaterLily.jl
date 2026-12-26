@@ -4,6 +4,8 @@
 
 - `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 - `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
+- `viz!` now passes `sym`, `azimuth` and `elevation` to Pathlines, so it can mirror symmetric simulations and set the 3D camera.
+- Pathlines.jl added a 3D particle render backend and added symmetry arguments matching the other `viz!` render option. Its particles now reach the domain walls, and it needs Makie 0.24 ([Pathlines#6](https://github.com/WaterLily-jl/Pathlines.jl/pull/6)).
 
 ## v1.13
 
