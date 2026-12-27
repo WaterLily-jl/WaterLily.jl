@@ -238,7 +238,7 @@ function viz!(sim; f=nothing, duration=nothing, step=0.1, remeasure=true, verbos
     end
 
     if pathlines
-        fig, ax, update_render_fn = WaterLily._pathlines_viz_hook[](sim; kwargs...)
+        fig, ax, update_render_fn = WaterLily._pathlines_viz_hook[](sim; sym, azimuth, elevation, kwargs...)
         new_fig = true
     else
         f(dat, sim)
