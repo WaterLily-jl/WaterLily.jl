@@ -55,6 +55,8 @@ end
     sim = SimAniso(Float32(π/36))
     sim_step!(sim)
     noalloc("sim_step! (aniso, remeasure=true)", @benchmarkable sim_step!($sim; remeasure=true) samples=100) # full step incl. remeasure
+    shift = 0f0; hook(sim,t) = measure!(sim,t+shift)
+    noalloc("sim_step! (aniso, remeasure=hook)", @benchmarkable sim_step!($sim; remeasure=$hook) samples=100)
 end
 
 @testset "perturb! allocations" begin

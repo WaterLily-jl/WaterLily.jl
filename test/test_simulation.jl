@@ -27,6 +27,14 @@
     @test sim.clock.it == clk.it+1 && sim.clock.t == clk.t+clk.Δt && sim.clock.Δt⁰ == clk.Δt && sim.clock.Δt == WaterLily.CFL(sim.flow)
     sim_step!(sim,10;max_steps=3,remeasure=false)
     @test sim.clock.it == clk.it+4
+    # a `remeasure` function replaces `measure!` and is passed the end time of every step
+    sim = Simulation(nm,(1,0),radius; body=AutoBody(circle,move), ν, T); calls = Ref(0)
+    function check(sim,t)
+        t == WaterLily.time(sim)+sim.clock.Δt || error("remeasure called with t=$t")
+        calls[] += 1; measure!(sim,t)
+    end
+    sim_step!(sim,0.5;remeasure=check)
+    @test calls[] == sim.clock.it > 0
     for mem ∈ arrays, exitBC ∈ (true,false)
         # Test that remeasure works perfectly when V = U = 1
         sim = Simulation(nm,(1,0),radius; body=AutoBody(circle,move), ν, T, mem, exitBC)

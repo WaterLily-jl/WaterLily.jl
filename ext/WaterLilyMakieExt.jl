@@ -124,7 +124,7 @@ Keyword arguments:
 
     - `f::Function`: Visualization function with interface f(arr::Array, sim::AbstractSimulation), where `arr` is the plotted data.
     - `duration::Number`: Simulation end time.
-    - `remeasure::Bool`: Update the body position.
+    - `remeasure`: Update the body position: `true`, `false` or a function `f(sim,t)`, as in `sim_step!`.
     - `verbose::Bool`: Print simulation information.
     - `udf::Function`: User-defined function passed into `sim_step!`.
     - `udf_kwargs::Dict{Symbol}`: User-defined function keyword arguments passed into `sim_step!`. Needs to be a `Dict{Symbol}` or any
@@ -191,7 +191,7 @@ function viz!(sim; f=nothing, duration=nothing, step=0.1, remeasure=true, verbos
             mirror_sym!(σ_buf, WaterLily.squeeze(@view dat[CIs]), sym)
             σ[] = σ_buf
         end
-        if body && remeasure
+        if body && remeasure !== false
             update_body!(dat, sim)
             mirror_sym!(σb_buf, WaterLily.squeeze(@view dat[CIs]), sym)
             σb_obs[] = get_body(σb_buf, Val{body2mesh}())
