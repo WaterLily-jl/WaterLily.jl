@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `BC!` sets every component on both domain faces normal to a direction in one launch: 3 launches instead of up to 21 in 3D.
+- `BC!` sets every component on both domain faces normal to a direction in one launch: 3 launches instead of up to 21 in 3D. `perBC!` sets both faces in one launch.
 - `_iv`, the value counterpart of `_ip`, unwraps only an inner-tag `Dual` ([#438](https://github.com/WaterLily-jl/WaterLily.jl/pull/438)).
 - `perturb!` adds noise of the flow's element type without allocating on the device, and satisfies the boundary conditions ([#441](https://github.com/WaterLily-jl/WaterLily.jl/pull/441)).
 - A body on a periodic boundary gives the same flow as in the interior: `mom_predict!` and `mom_correct!` set the boundary values of `flow.f`, which `BDIM!` reads, and `δv` skips the opposite-face rule in periodic directions ([#429](https://github.com/WaterLily-jl/WaterLily.jl/pull/429)).

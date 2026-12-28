@@ -290,8 +290,8 @@ Apply periodic conditions to the ghost cells of a _scalar_ field.
 """
 perBC!(a,::Tuple{}) = nothing
 perBC!(a, perdir, N = size(a)) = for j ∈ perdir
-    @loop a[I] = a[CIj(j,I,N[j]-1)] over I ∈ face(N,1,j)
-    @loop a[I] = a[CIj(j,I,2)] over I ∈ face(N,N[j],j)
+    d = δ(j,Val(length(N))); m,n = (N[j]-2)*d,(N[j]-1)*d
+    @loop (a[I] = a[I+m]; a[I+n] = a[I+d]) over I ∈ face(N,1,j) # both faces in one launch
 end
 # zeroBC is a helper function applying 0s on the boundary values
 zeroBC(i,x,t) = zero(eltype(x))
