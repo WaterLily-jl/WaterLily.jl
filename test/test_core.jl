@@ -93,4 +93,31 @@
         BC!(w,(i,x,t)->eltype(x)==Float64 ? 1. : 0.)
         @test all(w[1,:,1] .== 1)
     end
+
+    # every ghost cell, edges included, against one component and direction at a time
+    function BC_ref!(a,U,saveexit,perdir,t)
+        N,n = WaterLily.size_u(a)
+        for i ∈ 1:n, j ∈ 1:n, I ∈ WaterLily.slice(N,1,j)
+            lo,i2,im,hi = (WaterLily.CIj(j,I,k) for k ∈ (1,2,N[j]-1,N[j])); u(I) = U(i,loc(i,I,eltype(a)),t)
+            if j ∈ perdir
+                a[lo,i] = a[im,i]; a[hi,i] = a[i2,i]
+            elseif i==j
+                a[lo,i] = u(lo); a[i2,i] = u(i2); saveexit && i==1 || (a[hi,i] = u(hi))
+            else
+                a[lo,i] = u(lo)+a[i2,i]-u(i2); a[hi,i] = u(hi)+a[im,i]-u(im)
+            end
+        end
+    end
+    for f ∈ arrays, Ng ∈ ((6,7),(5,6,8)), saveexit ∈ (false,true), perdir ∈ ((),(1,),(2,),(1,2))
+        U(i,x,t) = i+x[1]*x[2]+t
+        a = float(rand(-9:9,Ng...,length(Ng))); b = f(a) # exact sums
+        BC!(b,U,saveexit,perdir,0.5); BC_ref!(a,U,saveexit,perdir,0.5)
+        @test Array(b) == a
+        a = rand(Ng...); b = f(a)
+        WaterLily.perBC!(b,perdir)
+        for j ∈ perdir, I ∈ WaterLily.slice(Ng,1,j)
+            a[I] = a[WaterLily.CIj(j,I,Ng[j]-1)]; a[WaterLily.CIj(j,I,Ng[j])] = a[WaterLily.CIj(j,I,2)]
+        end
+        @test Array(b) == a
+    end
 end

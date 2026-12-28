@@ -248,20 +248,24 @@ so a convective outflow set by `exitBC!` is kept and every other face is always 
 BC!(a,U,saveexit=false,perdir=(),t=0) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t)
 function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
     N,n = size_u(a)
-    for i ∈ 1:n, j ∈ 1:n
-        if j in perdir
-            @loop a[I,i] = a[CIj(j,I,N[j]-1),i] over I ∈ face(N,1,j)
-            @loop a[I,i] = a[CIj(j,I,2),i] over I ∈ face(N,N[j],j)
-        else
-            if i==j # Normal direction, Dirichlet
-                for s ∈ (1,2)
-                    @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,s,j)
-                end
-                (!saveexit || i>1) && (@loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t) over I ∈ face(N,N[j],j)) # overwrite exit
-            else    # Tangential directions, Neumann
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I+δ(j,I),i]-uBC(i,loc(i,I+δ(j,I),eltype(a)),t) over I ∈ face(N,1,j)
-                @loop a[I,i] = uBC(i,loc(i,I,eltype(a)),t)+a[I-δ(j,I),i]-uBC(i,loc(i,I-δ(j,I),eltype(a)),t) over I ∈ face(N,N[j],j)
-            end
+    for j ∈ 1:n # one launch per direction, in order since the faces share the edges
+        Nj,per,exit = N[j],j in perdir,saveexit && j==1
+        @loop BCj!(a,I,j,Nj,uBC,t,per,exit) over I ∈ face(N,1,j)
+    end
+end
+# Set every component on both domain faces normal to `j`, on the line of cells along `j` through `I`
+@fastmath @inline function BCj!(a::AbstractArray{T},I::CartesianIndex{n},j,N,uBC::F,t,per,exit) where {T,n,F}
+    U(i,I) = uBC(i,loc(i,I,T),t)
+    d = δ(j,I); I₂,Iₘ,Iₙ = I+d,I+(N-2)*d,I+(N-1)*d # constant offsets, which vectorize better than `CIj`
+    @inbounds for i ∈ 1:n
+        if per
+            a[I,i] = a[Iₘ,i]; a[Iₙ,i] = a[I₂,i]
+        elseif i==j # Normal direction, Dirichlet
+            a[I,i] = U(i,I); a[I₂,i] = U(i,I₂)
+            exit || (a[Iₙ,i] = U(i,Iₙ)) # overwrite exit
+        else        # Tangential directions, Neumann
+            a[I,i] = U(i,I)+a[I₂,i]-U(i,I₂)
+            a[Iₙ,i] = U(i,Iₙ)+a[Iₘ,i]-U(i,Iₘ)
         end
     end
 end
