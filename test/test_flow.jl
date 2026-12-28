@@ -106,8 +106,15 @@ end
     for f ∈ arrays, perdir ∈ ((),(2,))
         flow = Flow((8,6),(0,0);perdir,mem=f,T=Float32); flow.μ₁ .= 1
         flow.f .= 1; flow.f[2:end-1,2:end-1,:] .= 0; flow.f[2,:,1] .= 1 # ghosts and the wall face of direction 1
-        WaterLily.BDIM!(flow,1f0)
+        WaterLily.BDIM!(flow,1f0,1,1f0)
         @test all(iszero,Array(flow.u))
+    end
+    U(i,x,t) = i==1 ? 1+t*(1+x[2]) : t*x[1] # a uBC that varies in time and along the walls
+    for f ∈ arrays
+        flow = Flow((8,6),U;mem=f,T=Float32); flow.f .= 1; copyto!(flow.u⁰,flow.u)
+        WaterLily.BDIM!(flow,0.5f0,1,0.5f0) # leaves u⁰+Δt*f in f
+        u = copy(flow.f); BC!(u,U,false,(),0.5f0)
+        @test Array(u)[2:end,2:end-1,:] ≈ Array(flow.f)[2:end,2:end-1,:] && Array(u)[2:end-1,2:end,:] ≈ Array(flow.f)[2:end-1,2:end,:]
     end
 end
 

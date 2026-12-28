@@ -179,9 +179,10 @@ Returns the next time step, `CFL(a)`.
     CFL(a)
 end
 
-zeroBC(i,x,t) = zero(eltype(x))
-@noinline function BDIM!(a::AbstractFlow,Δt,s=1)
-    BC!(a.f,zeroBC,false,a.perdir) # μddn reads the ghosts of a.f, which conv_diff! does not fill
+rateBC(U,t,Δt) = (i,x,_)->zero(eltype(x)) # rate of change of `uBC` over the step that ends at `t`
+rateBC(U::Function,t,Δt) = (i,x,_)->(U(i,x,t)-U(i,x,t-Δt))/Δt
+@noinline function BDIM!(a::AbstractFlow,Δt,s,t)
+    BC!(a.f,rateBC(a.uBC,t,Δt),false,a.perdir) # μddn reads a.f on the boundary, where u⁰+Δt*f must satisfy uBC at `t`
     @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
@@ -196,7 +197,7 @@ function mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
-    BDIM!(a,Δt)
+    BDIM!(a,Δt,1,t₀+Δt)
 end
 
 """
@@ -209,7 +210,7 @@ function mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
-    BDIM!(a,Δt,2)
+    BDIM!(a,Δt,2,t)
 end
 scale_u!(a::AbstractFlow{D,T},s) where {D,T} = (s=T(s); @loop a.u[Ii] *= s over Ii ∈ inside_u(size(a.p)))
 
