@@ -102,19 +102,19 @@ end
     end
 end
 
-@testset "BDIM! ignores the ghosts of f" begin # conv_diff! does not fill them, and μddn reads them
-    for f ∈ arrays, perdir ∈ ((),(2,))
-        flow = Flow((8,6),(0,0);perdir,mem=f,T=Float32); flow.μ₁ .= 1
-        flow.f .= 1; flow.f[2:end-1,2:end-1,:] .= 0; flow.f[2,:,1] .= 1 # ghosts and the wall face of direction 1
-        WaterLily.BDIM!(flow,1f0,1,1f0)
-        @test all(iszero,Array(flow.u))
-    end
+@testset "Boundary values of f" begin # conv_diff! does not fill them, and μddn reads them
     U(i,x,t) = i==1 ? 1+t*(1+x[2]) : t*x[1] # a uBC that varies in time and along the walls
+    g(i,x,t) = i==2 ? -0.05f0 : 0f0
     for f ∈ arrays
-        flow = Flow((8,6),U;mem=f,T=Float32); flow.f .= 1; copyto!(flow.u⁰,flow.u)
-        WaterLily.BDIM!(flow,0.5f0,1,0.5f0) # leaves u⁰+Δt*f in f
+        flow = Flow((8,6),U;mem=f,T=Float32); copyto!(flow.u⁰,flow.u)
+        WaterLily.mom_predict!(flow,0f0,0.5f0;udf=(a,t)->a.f.=1) # leaves u⁰+Δt*f in f
         u = copy(flow.f); BC!(u,U,false,(),0.5f0)
-        @test Array(u)[2:end,2:end-1,:] ≈ Array(flow.f)[2:end,2:end-1,:] && Array(u)[2:end-1,2:end,:] ≈ Array(flow.f)[2:end-1,2:end,:]
+        @test Array(u)[2:end,2:end-1,1] ≈ Array(flow.f)[2:end,2:end-1,1]
+        @test Array(u)[2:end-1,2:end,2] ≈ Array(flow.f)[2:end-1,2:end,2]
+        # at rest under gravity, with a body across the floor
+        sim = Simulation((32,32),(0,0),8;U=1,ν=0.1,g,T=Float32,mem=f,body=AutoBody((x,t)->√sum(abs2,x .- SA_F32[16,2])-6))
+        foreach(_->sim_step!(sim;poisson_kwargs=(tol=1f-6,itmx=100)),1:5)
+        @test maximum(abs,sim.flow.u) < 1f-5
     end
 end
 

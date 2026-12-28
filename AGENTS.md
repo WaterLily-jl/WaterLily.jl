@@ -53,16 +53,16 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 
 | Phase | Does | Holds afterwards |
 |-------|------|------------------|
-| `mom_predict!(a,t₀,Δt)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a,Δt,1,t₀+Δt)` | interior of `u` updated, ghosts stale |
+| `mom_predict!(a,t₀,Δt)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a,Δt)` | interior of `u` updated, ghosts stale |
 | `mom_project!(a,b,1,t₁,Δt)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
-| `mom_correct!(a,t₁,Δt)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,Δt,2,t₁)` | interior averaged with the predictor, ghosts stale |
+| `mom_correct!(a,t₁,Δt)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,Δt,2)` | interior averaged with the predictor, ghosts stale |
 | `mom_project!(a,b,2,t₁,Δt)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
 
 - `mom_step!(a,b,t,Δt;udf,poisson_kwargs,kwargs...)` passes `kwargs` to the `udf` in the predictor and corrector, and `poisson_kwargs` to `solver!` through `mom_project!`; users set them as `sim_step!(sim;poisson_kwargs=(;tol=1e-4,itmx=10))`.
 - Domain BCs are applied only inside `mom_project!`. Code that runs between `BDIM!` and the projection (a `udf`, an override) must not read the ghosts of `u`.
 - A `udf` runs before `BDIM!`. It receives the advecting velocity, `force!(flow,u,t)` (`u⁰` in the predictor, the projected `u` in the corrector), or is called as `force!(flow,t)`. It cannot set boundary values: custom wall conditions are applied after each `mom_project!` (see `TwoD_LidCavity.jl` in WaterLily-Examples).
 - The convective fluxes `ϕu`, `ϕuP`, `ϕuL`, `ϕuR` are branchless and read the cells on both sides of a face; a loop range must leave a valid cell on each side. `flux` adds the viscous flux; `conv_diff!` and the force integrals share it.
-- `conv_diff!` leaves the ghosts of `r` unset, so `BDIM!(a,Δt,s,t)` applies the change of `uBC` over the step (zero if steady) to `flow.f` before `μddn` reads them.
+- `conv_diff!` leaves the ghosts of `r` unset, so `mom_predict!` and `mom_correct!` apply zero BCs to `flow.f` between `udf!` and `accelerate!`, which then adds `g` and `∂uBC/∂t` there as in the interior. `μddn` reads these values.
 - `δv(L,I,perdir)` applies its opposite-face rule only outside `perdir`, where `BC!` zeroes the domain faces of `L`.
 - `flow.σ` and `flow.f` are scratch, overwritten by most solver calls. `flow.u⁰` holds the velocity at the start of the last step, which `total_force` and `total_moment` read, so it must not be overwritten between steps.
 - `Flow` holds no time. The `Simulation` keeps it in `sim.clock`, an immutable `Clock` (`src/WaterLily.jl`) with `t` (current time, in `promote_type(Float64,T)`; `time(sim)` converts it to `T` for kernels), `it` (steps taken), `Δt⁰` (last step) and `Δt` (next step). `sim_step!` replaces it with `tick(clock,Δt)`, where `Δt` is the value `mom_step!` returned; saving `c = sim.clock` and restoring `sim.clock = c` reverts a step's time. `measure!(sim)` defaults to `time(sim)+sim.clock.Δt`, and `measure!` converts the time it is given to `T`. There is no time-step history: keep one in user code if needed. Flow-level functions that need the time take it as an argument: `total_force(flow,body,t,Δt,ϵ=1)` (with `Δt` the last step), `pressure_force(flow,body,t,ϵ=1)`, `update!(meanflow,flow,t)`; their `sim` forms pass it.
@@ -122,7 +122,7 @@ These packages use internal functions, so internals are API for them. Search the
 | WaterLilyNarrowBand.jl | `NarrowBand <: AbstractBody` with its own `measure_sdf!` and `bbox` |
 | WaterLily-Examples | scripts that redefine `mom_step!` and call `scale_u!`, the phases and `CFL` |
 
-A signature change that still dispatches is the dangerous case. For example, a package method `BDIM!(a::MyFlow)` is no longer called by `mom_correct!`, which calls `BDIM!(a,Δt,2,t)`, and nothing errors. Keep a cheap compatibility method when it avoids such breaks (as `scale_u!` is kept, and tested, although `mom_step!` no longer uses it), and describe changes that affect packages in `NEWS.md`. Likewise, a phase override without `kwargs...` still runs with the default empty `poisson_kwargs` and only fails once a user sets them, so overrides must accept `kwargs...` and pass them on.
+A signature change that still dispatches is the dangerous case. For example, a package method `BDIM!(a::MyFlow)` is no longer called by `mom_correct!`, which calls `BDIM!(a,Δt,2)`, and nothing errors. Keep a cheap compatibility method when it avoids such breaks (as `scale_u!` is kept, and tested, although `mom_step!` no longer uses it), and describe changes that affect packages in `NEWS.md`. Likewise, a phase override without `kwargs...` still runs with the default empty `poisson_kwargs` and only fails once a user sets them, so overrides must accept `kwargs...` and pass them on.
 
 ## Pull requests
 

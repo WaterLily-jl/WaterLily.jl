@@ -289,6 +289,8 @@ perBC!(a, perdir, N = size(a)) = for j ∈ perdir
     @loop a[I] = a[CIj(j,I,N[j]-1)] over I ∈ face(N,1,j)
     @loop a[I] = a[CIj(j,I,2)] over I ∈ face(N,N[j],j)
 end
+# zeroBC is a helper function applying 0s on ghost cells
+zeroBC(i,x,t) = zero(eltype(x))
 
 using ForwardDiff
 using ForwardDiff: Dual, partials, value, Tag
