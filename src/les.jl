@@ -134,7 +134,6 @@ end
     v = interp(eltype(u).(wrap(x+ϵ*ξ*n,period)),u)-V
     v-n*(n'*v)
 end
-wrap(x,period) = map((xᵢ,p) -> p>0 ? mod(xᵢ,p) : xᵢ,x,period)
 @inline function log_law_slip(d,n,m₀,m₁,ϵ,ϵ⁺)
     u⁺(d) = filtered_reichardt(d/ϵ,ϵ,ϵ⁺)
     m₁∂ₙu⁺ = m₁*fsum(j -> n[j]*(u⁺(d+n[j])-u⁺(d-n[j])),length(n))/2
