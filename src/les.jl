@@ -154,7 +154,7 @@ end
 
 `udf` for wall-modelled LES. Within `ϵ` of `body` the eddy viscosity carries the stress of the log-law layer set by
 [`wall_slip!`](@ref), and outside `νₜ` is [`smagorinsky`](@ref) with constant `C`. Pass it to `total_force` as well
-to include this stress in the force.
+to include this stress in the force. Pass `body=sim.body` at every call, so it follows a body you replace in `sim`.
 """
 function wall_stress!(flow,u::AbstractArray{T},t;body,ϵ,C=0,Δ=1) where T
     C,Δ,σ,R,band = T(C),T(Δ),flow.σ,bbox(body,inside(flow.p)),wall_band(flow,u,t,body,ϵ)
