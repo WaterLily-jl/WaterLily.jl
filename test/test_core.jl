@@ -109,10 +109,17 @@
         end
     end
     for f ∈ arrays, Ng ∈ ((6,7),(5,6,8)), saveexit ∈ (false,true), perdir ∈ ((),(1,),(2,),(1,2))
-        U(i,x,t) = i+x[1]*x[2]+t
+        U(i,x,t) = i+sum(ntuple(k -> k ∈ perdir ? zero(t) : k*x[k],length(x)))+t # constant in the periodic directions, as the edges need
         a = float(rand(-9:9,Ng...,length(Ng))); b = f(a) # exact sums
         BC!(b,U,saveexit,perdir,0.5); BC_ref!(a,U,saveexit,perdir,0.5)
         @test Array(b) == a
+        # the normal and the tangent part make the full BC!
+        a = float(rand(-9:9,Ng...,length(Ng))); b = f(a); c = f(a)
+        BC!(b,U,saveexit,perdir,0.5); BC!(c,U,saveexit,perdir,0.5;tangent=false)
+        face_i(i) = (ntuple(k -> k==i ? (2:Ng[k]) : (2:Ng[k]-1),length(Ng))...,i) # the faces that the divergence reads
+        @test all(i -> Array(c)[face_i(i)...]==Array(b)[face_i(i)...],1:length(Ng))
+        BC!(c,U,saveexit,perdir,0.5;normal=false)
+        @test Array(c) == Array(b)
         a = rand(Ng...); b = f(a)
         WaterLily.perBC!(b,perdir)
         for j ∈ perdir, I ∈ WaterLily.slice(Ng,1,j)

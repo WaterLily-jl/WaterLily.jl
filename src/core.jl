@@ -234,7 +234,7 @@ face(R::CartesianIndices{N},j) where N = (i=only(R.indices[j]); MappedArr(J->ins
 face(dims::NTuple,i,j,low=1) = face(slice(dims,i,j,low),j)
 
 """
-    BC!(a,U,saveexit=false,perdir=(),t=0)
+    BC!(a,U,saveexit=false,perdir=(),t=0;normal=true,tangent=true)
 
 Apply boundary conditions to the ghost cells of a _vector_ field. A Dirichlet
 condition `a[I,i]=U[i]` is applied to the vector component _normal_ to the domain
@@ -244,25 +244,28 @@ A zero Neumann condition is applied to the tangential components.
 so a convective outflow set by `exitBC!` is kept and every other face is always overwritten.
 `perdir` lists the dimensions using periodic BCs instead.
 `t` is passed to `U` when it is a function `(i,x,t)->...`.
+`tangent=false` sets the normal components only, all that the divergence reads. `normal=false` sets the rest:
+the tangential and the periodic ghosts, which change with the interior.
 """
-BC!(a,U,saveexit=false,perdir=(),t=0) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t)
-function BC!(a,uBC::Function,saveexit=false,perdir=(),t=0)
+BC!(a,U,saveexit=false,perdir=(),t=0;kw...) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t;kw...)
+function BC!(a,uBC::F,saveexit=false,perdir=(),t=0;normal=true,tangent=true) where F<:Function # specialize on `uBC`
     N,n = size_u(a)
     for j ∈ 1:n # one launch per direction, in order since the faces share the edges
-        Nj,per,exit = N[j],j in perdir,saveexit && j==1
-        @loop BCj!(a,I,j,Nj,uBC,t,per,exit) over I ∈ face(N,1,j)
+        Nj,per,keep = N[j],j in perdir,saveexit && j==1
+        @loop BCj!(a,I,j,Nj,uBC,t,per,keep,normal || per,tangent) over I ∈ face(N,1,j)
     end
 end
-# Set every component on both domain faces normal to `j`, on the line of cells along `j` through `I`
-@fastmath @inline function BCj!(a::AbstractArray{T},I::CartesianIndex{n},j,N,uBC::F,t,per,exit) where {T,n,F}
+# Set the `normal` and `tangent` components on both domain faces normal to `j`, on the line of cells along `j` through `I`
+@fastmath @inline function BCj!(a::AbstractArray{T},I::CartesianIndex{n},j,N,uBC::F,t,per,keep,normal,tangent) where {T,n,F}
     U(i,I) = uBC(i,loc(i,I,T),t)
     d = δ(j,I); I₂,Iₘ,Iₙ = I+d,I+(N-2)*d,I+(N-1)*d # constant offsets, which vectorize better than `CIj`
     @inbounds for i ∈ 1:n
+        (i==j ? normal : tangent) || continue
         if per
             a[I,i] = a[Iₘ,i]; a[Iₙ,i] = a[I₂,i]
         elseif i==j # Normal direction, Dirichlet
             a[I,i] = U(i,I); a[I₂,i] = U(i,I₂)
-            exit || (a[Iₙ,i] = U(i,Iₙ)) # overwrite exit
+            keep || (a[Iₙ,i] = U(i,Iₙ)) # overwrite exit
         else        # Tangential directions, Neumann
             a[I,i] = U(i,I)+a[I₂,i]-U(i,I₂)
             a[Iₙ,i] = U(i,Iₙ)+a[Iₘ,i]-U(i,Iₘ)

@@ -221,7 +221,7 @@ the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predict
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
 function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t;tangent=false) # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
     dt = Δt/w; b.x .*= dt                          # initial pressure solution
     @inside b.z[I] = project_source(I,a.u,a.V,b.L,a.perdir)
@@ -230,7 +230,7 @@ function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwarg
         @loop a.u[I,i] -= b.L[I,i]*∂(i,I,b.x) over I ∈ inside(b.x)
     end
     b.x ./= dt
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t;normal=false)  # the projection leaves the domain faces as they are: L=0
 end
 
 function CFL(a::AbstractFlow;Δt_max=10)
