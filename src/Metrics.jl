@@ -189,15 +189,16 @@ Total stress tensor (pressure and viscous) acting on the body surface, so that `
 
 Compute the total force on an immersed body from the momentum balance of the cells within `sim.ϵ` of it.
 The `flow` form, `total_force(flow,body,t,Δt,ϵ=1)`, needs the time `t` and the last time step `Δt` used
-to evolve `flow.u⁰` to `flow.u`.
+to evolve `flow.u⁰` to `flow.u`. Pass the `udf` and keyword arguments given to `sim_step!` to include its force,
+such as an SGS stress.
 """
-total_force(sim) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
-total_force(flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ)))
-function body_momentum!(a,body,t,Δt,ϵ,x₀=nothing)
+total_force(sim;kwargs...) = total_force(sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ;kwargs...)
+total_force(flow,body,t,Δt,ϵ=1;kwargs...) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ;kwargs...)))
+function body_momentum!(a,body,t,Δt,ϵ,x₀=nothing;udf=nothing,kwargs...)
     T,N,R = eltype(a.p),size(a.p),bbox(body,inside(a.p))
     ϵ,t,Δt,g = T(ϵ),T(t),T(Δt),acceleration(a.g,a.uBC)
-    moving = Val(any(!iszero,a.V))
-    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
+    moving = Val(any(!iszero,a.V)); fill!(a.f,0); udf!(a,udf,a.u,t;kwargs...)
+    @loop a.f[I,:] .= lever(I,x₀,body_momentum(I,a.f,a.u,a.u⁰,a.p,a.μ₀,a.V,a.ν,a.λ,a.perdir,N,Δt,g,body,ϵ,t,moving)) over I ∈ R
     R
 end
 lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
@@ -206,11 +207,11 @@ lever!(f,R,x₀) = @loop f[I,:] .= lever(I,x₀,faces(f,I)) over I ∈ R
 @inline lever(I::CartesianIndex{D},x₀,m) where D = sum(ntuple(i->cross(loc(i,I,eltype(m))-x₀,fSV(j->ifelse(j==i,m[i],zero(eltype(m))),D)),D))
 boxed(f,R) = @view f[R.indices...,:]
 @inline body_momentum(I::CartesianIndex{D},args...) where D = fSV(i->face_momentum(CI(I,i),args...),D)
-@inline function face_momentum(Ii,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
+@inline function face_momentum(Ii,f,u,u⁰,p,μ₀,V,ν,λ,perdir,N,Δt,g,body,ϵ,t,moving)
     I,i,x = CI(Base.front(Tuple(Ii))),last(Tuple(Ii)),loc(Ii,eltype(p))
     (d = sdf(body,x,t;fastd²=ϵ^2))<ϵ || return zero(eltype(p))
     r = sum(ntuple(j->(bc = boundary_type(j,perdir); face_flux(j,Ii,u,ν,λ,N[j],bc)-face_flux(j,Ii+δ(j,Ii),u,ν,λ,N[j],bc)),length(N)))
-    r-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
+    r+f[Ii]-∂(i,I,p)-fluid_rate(Ii,d,u,u⁰,μ₀,V,Δt,body,x,t,ϵ,moving)+μ₀[Ii]*gᵢ(g,i,x,t)
 end
 @inline fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{false}) where T = d≤-ϵ ? zero(T) : (u[Ii]-u⁰[Ii])/Δt
 @inline function fluid_rate(Ii,d,u::AbstractArray{T},u⁰,μ₀,V,Δt,body,x,t,ϵ,::Val{true}) where T
@@ -255,17 +256,17 @@ end
 
 Compute the total moment on an immersed body relative to point x₀.
 """
-total_moment(x₀,sim) = total_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
-total_moment(x₀,flow,body,t,Δt,ϵ=1) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ,eltype(flow.p).(x₀))))
+total_moment(x₀,sim;kwargs...) = total_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ;kwargs...)
+total_moment(x₀,flow,body,t,Δt,ϵ=1;kwargs...) = -sumdims(boxed(flow.f,body_momentum!(flow,body,t,Δt,ϵ,eltype(flow.p).(x₀);kwargs...)))
 
 """
     total_force_and_moment(x₀,sim)
 
 Compute the total force and the total moment relative to point x₀.
 """
-total_force_and_moment(x₀,sim) = total_force_and_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ)
-function total_force_and_moment(x₀,flow,body,t,Δt,ϵ=1)
-    R = body_momentum!(flow,body,t,Δt,ϵ); F = -sumdims(boxed(flow.f,R))
+total_force_and_moment(x₀,sim;kwargs...) = total_force_and_moment(x₀,sim.flow,sim.body,time(sim),sim.clock.Δt⁰,sim.ϵ;kwargs...)
+function total_force_and_moment(x₀,flow,body,t,Δt,ϵ=1;kwargs...)
+    R = body_momentum!(flow,body,t,Δt,ϵ;kwargs...); F = -sumdims(boxed(flow.f,R))
     lever!(flow.f,R,eltype(flow.p).(x₀))
     F,-sumdims(boxed(flow.f,R))
 end

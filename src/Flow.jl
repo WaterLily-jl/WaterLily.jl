@@ -190,7 +190,7 @@ end
 Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `a.λ` and apply BDIM.
 `t₀` is the start of the step and `Δt` its size; the domain BCs are enforced at `t₀+Δt` by `mom_project!`.
 """
-function mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
+function mom_predict!(a::AbstractFlow, t₀, Δt; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     accelerate!(a.f,t₀,a.g,a.uBC)
@@ -203,7 +203,7 @@ end
 Corrector phase of `mom_step!`: advect under the projected `u` at the end time `t` of the step of size `Δt`,
 with the convective scheme `a.λ`, apply BDIM and blend with the trapezoidal weight.
 """
-function mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
+function mom_correct!(a::AbstractFlow, t, Δt; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     accelerate!(a.f,t,a.g,a.uBC)
