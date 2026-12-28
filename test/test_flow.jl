@@ -102,6 +102,22 @@ end
     end
 end
 
+@testset "Boundary values of f" begin # conv_diff! does not fill them, and μddn reads them
+    U(i,x,t) = i==1 ? 1+t*(1+x[2]) : t*x[1] # a uBC that varies in time and along the walls
+    g(i,x,t) = i==2 ? -0.05f0 : 0f0
+    for f ∈ arrays
+        flow = Flow((8,6),U;mem=f,T=Float32); copyto!(flow.u⁰,flow.u)
+        WaterLily.mom_predict!(flow,0f0,0.5f0;udf=(a,t)->a.f.=1) # leaves u⁰+Δt*f in f
+        u = copy(flow.f); BC!(u,U,false,(),0.5f0)
+        @test Array(u)[2:end,2:end-1,1] ≈ Array(flow.f)[2:end,2:end-1,1]
+        @test Array(u)[2:end-1,2:end,2] ≈ Array(flow.f)[2:end-1,2:end,2]
+        # at rest under gravity, with a body across the floor
+        sim = Simulation((32,32),(0,0),8;U=1,ν=0.1,g,T=Float32,mem=f,body=AutoBody((x,t)->√sum(abs2,x .- SA_F32[16,2])-6))
+        foreach(_->sim_step!(sim;poisson_kwargs=(tol=1f-6,itmx=100)),1:5)
+        @test maximum(abs,sim.flow.u) < 1f-5
+    end
+end
+
 @testset "scale_u! scales the interior velocity" begin # not used by mom_step!, kept for codes that write their own
     for f ∈ arrays
         flow = Flow((8,6),(1,0);mem=f,T=Float32); flow.u .= 2
@@ -215,7 +231,8 @@ end
         # the wall face zeroed by BC! must not count as solid in δv, or it leaves a source along the wall
         sim = Simulation((64,32),(0,0),2R;ν=2R/250,T=Float32,mem=f,body=circle(SA_F32[32,0],s))
         foreach(_->sim_step!(sim),1:8); p = sim.pois.levels[1]; WaterLily.residual!(p)
-        @test maximum(abs,p.r .* (p.iD .== 0)) == 0 && abs(sum(p.r)) < 1f-6sum(abs,p.r)
+        @test maximum(abs,p.r .* (p.iD .== 0)) == 0
+        @test abs(sum(p.r)) < 1f-6sum(abs,p.r)
         u,μ₀ = Array(sim.flow.u),Array(sim.flow.μ₀)
         fluid(i) = μ₀[i,2,1]==μ₀[i+1,2,1]==μ₀[i,3,2]==1
         @test maximum(i->fluid(i) ? abs(WaterLily.div(CartesianIndex(i,2),u)) : 0f0, 2:65) < 2f-3 # solver tol
@@ -224,7 +241,18 @@ end
                          body=circle(SA_F32[32,32],s)+circle(SA_F32[96,32],t->√(2-s(t)^2)))
         foreach(_->sim_step!(sim),1:8); t = WaterLily.time(sim)
         @test sum(@view sim.flow.u[66,2:65,1]) ≈ 2Float32(π)*R^2*s(t)*ṡ(t) rtol=0.01
+        # single body (and its image) cut by the periodic boundary: the same flow as 32 cells away from it
+        u₀,u₃₂ = map((4,36)) do y
+            sim = Simulation((64,64),(0,0),2R;ν=2R/250,T=Float32,mem=f,perdir=(2,),body=circle(SA_F32[32,y],s)+circle(SA_F32[32,y+64],s))
+            foreach(_->sim_step!(sim;poisson_kwargs=(tol=1f-6,itmx=100)),1:8); Array(sim.flow.u)[2:65,2:65,:]
+        end
+        @test maximum(abs,circshift(u₀,(0,32,0))-u₃₂) < 1f-5
     end
+    # δv: a cell with a face zeroed by the body, on the first row of direction 1
+    L = ones(Float32,6,6,2); L[2,3,1] = 0; L[3,3,1] = 0.5f0; I = CartesianIndex(2,3)
+    @test WaterLily.δv(L,I) ≈ 0.25f0        # wall: BC! zeroes the face, which takes the opposite value
+    @test WaterLily.δv(L,I,(2,)) ≈ 0.25f0
+    @test WaterLily.δv(L,I,(1,)) ≈ 0.375f0  # periodic: the face is solid
 end
 
 @testset "Update uBC with setproperties" begin
