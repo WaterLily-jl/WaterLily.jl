@@ -179,7 +179,7 @@ Returns the next time step, `CFL(a)`.
     CFL(a)
 end
 
-@noinline function BDIM!(a::AbstractFlow,Δt,s=1)
+function BDIM!(a::AbstractFlow,Δt,s=1)
     @loop a.f[Ii] = a.u⁰[Ii]+Δt*a.f[Ii]-a.V[Ii] over Ii in CartesianIndices(a.f)
     @loop a.u[Ii] = (a.u[Ii]+(μddn(Ii,a.μ₁,a.f)+a.V[Ii]+a.μ₀[Ii]*a.f[Ii]))/s over Ii ∈ inside_u(size(a.p))
 end
@@ -190,7 +190,7 @@ end
 Predictor phase of `mom_step!`: advect under `u⁰` with the convective scheme `a.λ` and apply BDIM.
 `t₀` is the start of the step and `Δt` its size; the domain BCs are enforced at `t₀+Δt` by `mom_project!`.
 """
-function mom_predict!(a::AbstractFlow, t₀, Δt; udf=nothing, kwargs...)
+function mom_predict!(a::AbstractFlow, t₀, Δt; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u⁰,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u⁰,t₀; kwargs...) # advect with u⁰
     BC!(a.f,zeroBC,false,a.perdir)
@@ -204,7 +204,7 @@ end
 Corrector phase of `mom_step!`: advect under the projected `u` at the end time `t` of the step of size `Δt`,
 with the convective scheme `a.λ`, apply BDIM and blend with the trapezoidal weight.
 """
-function mom_correct!(a::AbstractFlow, t, Δt; udf=nothing, kwargs...)
+function mom_correct!(a::AbstractFlow, t, Δt; udf::F=nothing, kwargs...) where F
     conv_diff!(a.f,a.u,a.σ,a.λ;ν=a.ν,perdir=a.perdir)
     udf!(a,udf,a.u,t; kwargs...) # advect with projected a.u
     BC!(a.f,zeroBC,false,a.perdir)
@@ -221,7 +221,7 @@ the velocity by `Δt/w·∇p`, and enforce BCs at time `t`. `w=1` in the predict
 in the corrector. On return `a.u` is divergence-free and BC-consistent. `kwargs` are passed to `solver!`.
 """
 function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwargs...)
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)             # BC MUST be at t₁
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t;tangent=false) # BC MUST be at t₁
     w==1 && a.exitBC && exitBC!(a.u,a.u⁰,Δt)       # convective exit, predictor (w=1) only
     dt = Δt/w; b.x .*= dt                          # initial pressure solution
     @inside b.z[I] = project_source(I,a.u,a.V,b.L,a.perdir)
@@ -230,7 +230,7 @@ function mom_project!(a::AbstractFlow, b::AbstractPoisson, w::Int, t, Δt; kwarg
         @loop a.u[I,i] -= b.L[I,i]*∂(i,I,b.x) over I ∈ inside(b.x)
     end
     b.x ./= dt
-    BC!(a.u,a.uBC,a.exitBC,a.perdir,t)
+    BC!(a.u,a.uBC,a.exitBC,a.perdir,t;normal=false)  # the projection leaves the domain faces as they are: L=0
 end
 
 function CFL(a::AbstractFlow;Δt_max=10)

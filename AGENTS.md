@@ -54,7 +54,7 @@ All grid computations go through `@loop expr over I ∈ R` (or `@inside a[I] = .
 | Phase | Does | Holds afterwards |
 |-------|------|------------------|
 | `mom_predict!(a,t₀,Δt)` | `conv_diff!` of `u⁰` with `a.λ`, `udf!`, `accelerate!`, `BDIM!(a,Δt)` | interior of `u` updated, ghosts stale |
-| `mom_project!(a,b,1,t₁,Δt)` | `BC!`, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` | `u` divergence-free, BCs at `t₁` |
+| `mom_project!(a,b,1,t₁,Δt)` | `BC!` of the normal components, `exitBC!`, pressure solve with `Δt`, correct `u`, `BC!` of the rest | `u` divergence-free, BCs at `t₁` |
 | `mom_correct!(a,t₁,Δt)` | `conv_diff!` of the projected `u`, `udf!`, `accelerate!`, `BDIM!(a,Δt,2)` | interior averaged with the predictor, ghosts stale |
 | `mom_project!(a,b,2,t₁,Δt)` | as above with `Δt/2`, no `exitBC!` | `u` divergence-free, BCs at `t₁` |
 
