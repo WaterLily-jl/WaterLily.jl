@@ -258,7 +258,7 @@ end
 # Set the `normal` and `tangent` components on both domain faces normal to `j`, on the line of cells along `j` through `I`
 @fastmath @inline function BCj!(a::AbstractArray{T},I::CartesianIndex{n},j,N,uBC::F,t,per,keep,normal,tangent) where {T,n,F}
     U(i,I) = uBC(i,loc(i,I,T),t)
-    d = δ(j,I); I₂,Iₘ,Iₙ = I+d,I+(N-2)*d,I+(N-1)*d # constant offsets, which vectorize better than `CIj`
+    d = δ(j,I); I₂,Iₘ,Iₙ = I+d,I+(N-2)*d,I+(N-1)*d
     @inbounds for i ∈ 1:n
         (i==j ? normal : tangent) || continue
         if per
