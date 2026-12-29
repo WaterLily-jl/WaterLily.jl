@@ -248,7 +248,7 @@ so a convective outflow set by `exitBC!` is kept and every other face is always 
 the tangential and the periodic ghosts, which change with the interior.
 """
 BC!(a,U,saveexit=false,perdir=(),t=0;kw...) = BC!(a,(i,x,t)->U[i],saveexit,perdir,t;kw...)
-function BC!(a,uBC::F,saveexit=false,perdir=(),t=0;normal=true,tangent=true) where F<:Function # specialize on `uBC`
+function BC!(a,uBC::F,saveexit=false,perdir=(),t=0;normal=true,tangent=true) where F<:Function
     N,n = size_u(a)
     for j ∈ 1:n # one launch per direction, in order since the faces share the edges
         Nj,per,keep = N[j],j in perdir,saveexit && j==1
